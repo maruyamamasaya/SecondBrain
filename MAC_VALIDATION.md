@@ -1,6 +1,6 @@
-# AiTextApp_iOS Mac Validation
+# SecondBrain：過去のMac検証チェックリスト
 
-Windowsで実装済みだが、macOS／Swift／Xcode環境で未検証の項目を上から順に実施するためのチェックリストです。通常のテスト方針は`TESTING.md`を正本とし、このファイルにはMacでの実施結果（Xcode、OS、端末、成否、補足）を追記します。
+過去のWindows実装に対するMac検証項目を保持した履歴資料です。未チェックを現在の未対応件数として扱わないでください。現在の検証方法は`TESTING.md`、実施状況は`CURRENT.md`と`QUALITY_BACKLOG.md`、用語は`TERMINOLOGY.md`を参照してください。
 
 ## Environment
 
@@ -17,11 +17,11 @@ Windowsで実装済みだが、macOS／Swift／Xcode環境で未検証の項目�
 - [ ] `swift test`で`WeeklyReviewTests`を含む全Unit Testが成功する
 - [ ] schema v19からv20へmigrationし、`weekly_summaries`／`weekly_plans`の保存・再読込が成功する
 - [ ] `AiTextApp`のDebug Simulator buildが成功する
-- [ ] 振り返りから過去の完了週を選び、Human Thoughtだけが週間サマリーPreviewへ入る
+- [ ] 振り返りから過去の完了週を選び、本人の投稿だけが週間サマリーPreviewへ入る
 - [ ] 週間サマリーが`gpt-5.6-terra`／medium／最大8,192 tokenで生成され、再生成失敗時に旧Summaryが残る
 - [ ] 次週PlanがTerra／low／最大4,096 tokenで候補生成され、確定前は保存されず、編集・確定後だけ再起動後も復元される
 - [ ] 同一内容の`status: draft`と`status: active`日記を同期した場合、日記画面にはactiveだけが表示される
-- [ ] 別内容の未正式化Draftは日記画面から消えない
+- [ ] 別内容の未登録の下書きは日記画面から消えない
 - [ ] Xcode／macOS／Simulator、実施日、成功件数、失敗・残課題を`sessions/`へ追記する
 
 ## 2026-09-28追加分（Apps / Tools Hub v1 Domain／Persistence／Default Catalog）
@@ -32,7 +32,7 @@ Windowsで実装済みだが、macOS／Swift／Xcode環境で未検証の項目�
 - [ ] `SecondBrainApp.swift`を含むSwift PackageがSwift 6.3でcompileできる
 - [ ] `swift test`で`SecondBrainAppTests`を含む全testが成功する
 - [ ] `AiTextApp.xcodeproj`のDebug Simulator buildが成功し、追加したCore fileがapp targetへ含まれる
-- [ ] schema v20 DBをv22へmigrationし、既存Thought／Persona／Knowledge／Weekly Summaryが保持される
+- [ ] schema v20 DBをv22へmigrationし、既存投稿／Persona／Knowledge／Weekly Summaryが保持される
 - [ ] schema v21 DBをv22へmigrationし、既存App編集と既存Coreデータが保持される
 - [ ] 新規DBがschema v22で作成され、`secondbrain_apps`／`secondbrain_default_app_seed_history`のhealth checkと`PRAGMA integrity_check`が成功する
 - [ ] 新規DBへDefault Catalog v2のShared Memo／My Wiki／Study／Study App／Toolが固定UUID・指定順・指定favoriteで1回だけ登録される
@@ -72,19 +72,19 @@ Windowsで実装済みだが、macOS／Swift／Xcode環境で未検証の項目�
 
 - [ ] Repository rootで`swift test`が全件成功する
 - [ ] 入力、Timeline、検索、タグ、Continuation／History、Export／Backup／Restoreの回帰を確認する
-- [ ] Persona、Mention、AI Post／Reply／Reply Context、Daily Summary v2、AI Usage Analyticsの全テストを確認する
-- [ ] Persona External BrainとExternal Brain Routing v1のparser、同期、FTS5検索、Persona Post／AI Reply prompt境界を確認する
-- [ ] Knowledge Draftのmodel、prompt、safe path、関連FTS最大3件、draft Retrieval除外のテストを確認する
+- [ ] Persona、Mention、AI Post／Reply／Reply Context、日次サマリー v2、AI Usage Analyticsの全テストを確認する
+- [ ] Persona 参照資料と参照資料 Routing v1のparser、同期、FTS5検索、Persona Post／AI Reply prompt境界を確認する
+- [ ] ナレッジ下書きのmodel、prompt、safe path、関連FTS最大3件、draft Retrieval除外のテストを確認する
 
-## Knowledge Draft Pipeline
+## ナレッジ下書き Pipeline
 
-- [ ] AI Reply／Persona Post／Daily Summaryから明示操作後だけKnowledge Draftを生成できる
+- [ ] AI Reply／Persona Post／日次サマリーから明示操作後だけナレッジ下書きを生成できる
 - [ ] decision／knowledge／memory／project-note選択と編集可能Previewを確認する
 - [ ] Keychain tokenを再利用し、private repositoryの`drafts/`へ新規Markdownを作成できる
 - [ ] Contents write権限不足、token未設定、offline、同名conflictで既存fileを上書きせずDraftを保持する
-- [ ] 保存成功表示と保存pathを確認し、その後のExternal Brain再同期を実行できる
+- [ ] 保存成功表示と保存pathを確認し、その後の参照資料再同期を実行できる
 - [ ] 保存した`status: draft`が通常AI Reply／Persona PostのRetrieval対象外である
-- [ ] Knowledge Draft生成だけがUsage Analyticsの`Knowledge Draft`へ1 Call記録され、GitHub write／FTS検索は加算されない
+- [ ] ナレッジ下書き生成だけがUsage Analyticsの`Knowledge Draft`へ1 Call記録され、GitHub write／FTS検索は加算されない
 - [ ] sync失敗、Usage保存失敗、FTS検索失敗がDraft生成またはGitHub保存成功を巻き戻さない
 
 ## 2. Xcode Project Build
@@ -98,28 +98,28 @@ Windowsで実装済みだが、macOS／Swift／Xcode環境で未検証の項目�
 ## 3. SQLite Migration
 
 - [ ] 新規DBが現在のschema v22で作成され、`PRAGMA integrity_check`が`ok`になる
-- [ ] legacy JSONから現在のschema v22へThoughtを失わず一度だけ移行する
-- [ ] schema v1→v2（Relation）、v2→v3（Review Summary）、v3→v4（Tag）、v4→v5（Daily Summary）を確認する
-- [ ] schema v5→v6（Persona／Authorship）、v6→v7（AI Persona／Generation）、v7→v8（Mention）を確認する
+- [ ] legacy JSONから現在のschema v22へ投稿を失わず一度だけ移行する
+- [ ] schema v1→v2（Relation）、v2→v3（Review Summary）、v3→v4（Tag）、v4→v5（日次サマリー）を確認する
+- [ ] schema v5→v6（Persona／Authorship）、v6→v7（AIペルソナ／Generation）、v7→v8（Mention）を確認する
 - [ ] schema v8→v9（AI Reply）、v9→v10（AI API Usage）を確認する
 - [ ] migration後の投稿、削除、検索、タグ、Relation、Persona、Summary、Usage再読込を確認する
-- [ ] schema v10→v11でAI UsageへKnowledge Draft source type columnが追加される
-- [ ] schema v11→v12でKnowledge Draft／Knowledge Document／lifecycle event／Draft FTSが追加される
+- [ ] schema v10→v11でAI Usageへナレッジ下書き source type columnが追加される
+- [ ] schema v11→v12でナレッジ下書き／Knowledge Document／lifecycle event／Draft FTSが追加される
 - [ ] schema v12→v13でKnowledge status／supersede／archive／retrieval usage／quality candidateが追加される
 - [ ] schema v13→v14でKnowledge Quality用の不足columnを補修できる
 - [ ] schema v14→v15でReply Relation制約、v15→v16でActor handle／Mention snapshotが追加・補修される
-- [ ] schema v16→v17でAI Persona Auto Reply、v17→v18で旧`account_id`単独UNIQUE制約が非破壊補修される
-- [ ] schema v18→v19でAI Persona provider、v19→v20でWeekly Summary／Planが追加される
+- [ ] schema v16→v17でAIペルソナ Auto Reply、v17→v18で旧`account_id`単独UNIQUE制約が非破壊補修される
+- [ ] schema v18→v19でAIペルソナ provider、v19→v20でWeekly Summary／Planが追加される
 - [ ] schema v20→v21でApps catalog、v21→v22でDefault Catalog適用履歴が追加される
 - [ ] 破損legacy JSONでは移行を中止し、原本が保持される
 
 ## 4. Persona / Mention / AI Reply
 
-- [ ] Humanプロフィール名／画像の保存と既存Thoughtへの表示反映を確認する
-- [ ] AI Personaの作成、編集、無効化と、AI名義投稿の保存を確認する
+- [ ] Humanプロフィール名／画像の保存と既存投稿への表示反映を確認する
+- [ ] AIペルソナの作成、編集、無効化と、AI名義投稿の保存を確認する
 - [ ] Timeline Composerで単一Mentionを保存し、Mentionだけでは通信しない
-- [ ] Mention付きThoughtから明示確認後だけAI Replyを生成する
-- [ ] Reply Thought、`repliesTo`、生成来歴がatomicに保存され、Detailへ複数返信が表示される
+- [ ] Mention付き投稿から明示確認後だけAI Replyを生成する
+- [ ] Reply 投稿、`repliesTo`、生成来歴がatomicに保存され、Detailへ複数返信が表示される
 - [ ] 生成中disable、cancel、失敗、再試行、空応答、141文字応答を確認する
 
 ## 5. AI Reply Context
@@ -127,29 +127,29 @@ Windowsで実装済みだが、macOS／Swift／Xcode環境で未検証の項目�
 - [ ] `repliesTo`を遡る直近最大5件がHuman／AI付き・古い順でpreviewとpayloadへ入る
 - [ ] 削除済み本文、Continuation、重複、cycleがContextへ入らない
 - [ ] AI ReplyへのHuman返信で相手AIが自動Mentionされ、同じReply chainへ保存される
-- [ ] preview後にThought／Relation／Personaが変わると通信前にstale errorで中止する
+- [ ] preview後に投稿／Relation／Personaが変わると通信前にstale errorで中止する
 
-## 6. Daily Summary v2
+## 6. 日次サマリー v2
 
-- [ ] Thoughtあり／なし、要約済み、過去月移動、再要約、再起動後復元を確認する
+- [ ] 投稿あり／なし、要約済み、過去月移動、再要約、再起動後復元を確認する
 - [ ] Human概要／テーマ／思考、Humanタグ別、AI対話、任意時間帯Insightを確認する
-- [ ] previewのThought、時刻、投稿者、Tag、Relation、payloadと送信対象順を確認する
+- [ ] previewの投稿、時刻、投稿者、Tag、Relation、payloadと送信対象順を確認する
 - [ ] preview後に対象が変わると通信せずstale errorになる
 - [ ] AI Tag SuggestionはHuman indexだけを解決し、「追加」の明示操作までタグを変更しない
 - [ ] v1保存JSONの後方互換読込とv2 round-tripを確認する
 
-## 7. Persona External Brain
+## 7. Persona 参照資料
 
 - [ ] Repository／branch／Persona別AGENT.md／最大chunk数の保存と再起動後復元を確認する
 - [ ] GitHub tokenがKeychain保存され、UIやログ、Git管理ファイルへ露出しない
 - [ ] read-only GitHub同期、SHA差分更新、remote削除、Markdown cache、FTS5 indexを確認する
 - [ ] offline時は既存cacheを使い、cacheなし／取得0件／不正AGENT.mdでもAI機能を安全に継続または明示エラーにする
 - [ ] draft除外、unsafe path拒否、`{current_project}`展開、route／metadata優先順位、最大5件を確認する
-- [ ] External Brain派生cacheがThought DBと外部完全backupへ含まれない
+- [ ] 参照資料派生cacheが投稿 DBと外部完全backupへ含まれない
 
 ## 8. AI API Usage Analytics
 
-- [ ] AI Reply／Daily Summary／Persona Post／Knowledge Draftの成功・失敗・cancel・retryが現在のschema v22へ記録される
+- [ ] AI Reply／日次サマリー／Persona Post／ナレッジ下書きの成功・失敗・cancel・retryが現在のschema v22へ記録される
 
 ## Knowledge Quality & Consolidation
 
@@ -171,8 +171,8 @@ Windowsで実装済みだが、macOS／Swift／Xcode環境で未検証の項目�
 - [ ] Promote成功後にpromotedAt／knowledgePath／knowledgeSHAとKnowledge一覧が再起動後も復元される
 - [ ] Promote直後、Repository全同期や再起動なしでFTSと次のAI Retrievalへ正式Knowledgeが反映される
 - [ ] Persona／Feature／Provider／Model／Error／Latency／日別／期間別集計を確認する
-- [ ] External Brain使用有無と取得chunk数が、ReplyとRouting対象Persona Postの両方で記録される
-- [ ] prompt、response、Thought、Summary、External Brain本文がUsage DBへ保存されない
+- [ ] 参照資料使用有無と取得chunk数が、ReplyとRouting対象Persona Postの両方で記録される
+- [ ] prompt、response、投稿、Summary、参照資料本文がUsage DBへ保存されない
 - [ ] telemetry保存失敗がAI生成・保存結果を失敗させない
 
 ## 9. Firebase AI Logic
@@ -181,20 +181,20 @@ Windowsで実装済みだが、macOS／Swift／Xcode環境で未検証の項目�
 - [ ] Debug Provider token登録済みSimulatorで`gemini-3.7-flash`実通信が成功する
 - [ ] 成功時のprovider／modelと生成結果がSQLiteへ保存される
 - [ ] App Check拒否、offline、timeout、429／quota、その他API error、空応答を区別する
-- [ ] AI生成により対象外のThought／Tag／Continuationが変更されない
+- [ ] AI生成により対象外の投稿／Tag／Continuationが変更されない
 
 ## 10. UI Regression
 
 - [ ] `AiTextAppUITests`を指定iPhone 17e SimulatorでUDIDを明示し、`TESTING.md`の並列無効・worker 1・同時destination 1で実行する
 - [ ] Timeline投稿／削除／検索／タグ／Detail／Continuation／Historyの主要flowを確認する
-- [ ] Daily Summary、AI Reply、External Brain preview、AI Usage Dashboard、ローカル分析の主要flowを確認する
+- [ ] 日次サマリー、AI Reply、参照資料 preview、AI Usage Dashboard、ローカル分析の主要flowを確認する
 - [ ] 小型iPhoneでkeyboard、sheet、長いpayload、カレンダー、分析バーが崩れない
 - [ ] Light／Dark Modeで主要画面を目視確認する
 
 ## 11. Accessibility
 
 - [ ] Extra Extra Large以上のDynamic Typeで切れ・重なり・操作不能がない
-- [ ] VoiceOverでTimeline、Mention、Reply、Tag、History、Summary、Analytics、External Brain sourceを理解できる
+- [ ] VoiceOverでTimeline、Mention、Reply、Tag、History、Summary、Analytics、参照資料 sourceを理解できる
 - [ ] 主要button／chipの操作領域が44pt以上で、focus順が視覚順と一致する
 - [ ] 色だけに依存せず、calendar／chart／状態をlabelでも判別できる
 
@@ -203,7 +203,7 @@ Windowsで実装済みだが、macOS／Swift／Xcode環境で未検証の項目�
 - [ ] Debug実機build／起動／投稿／再起動後再読込を確認する
 - [ ] 写真選択、Share Sheet（Files／AirDrop）、security-scoped folder、外部backup／Restoreを確認する
 - [ ] GitHub同期、Keychain token、offline cache、Firebase Debug Provider実通信を確認する
-- [ ] timezone変更、日付境界、端末再起動後のDaily Summary／Analyticsを確認する
+- [ ] timezone変更、日付境界、端末再起動後の日次サマリー／Analyticsを確認する
 
 ## 13. Release / App Attest
 
@@ -218,19 +218,19 @@ Windowsで実装済みだが、macOS／Swift／Xcode環境で未検証の項目�
 
 - [ ] `git diff --check`
 - [ ] `git status --short`
-- [ ] `git ls-files`で秘密情報、生成物、External Brain cacheが追跡されていない
+- [ ] `git ls-files`で秘密情報、生成物、参照資料 cacheが追跡されていない
 - [ ] 実行したcommand、環境、件数、失敗と残課題を`sessions/`へ記録する
 - [ ] 検証結果に合わせて`CURRENT.md`を更新し、完了項目をこのファイルでcheckする
 - [ ] `TESTING.md`、`ARCHITECTURE.md`、`CODEMAP.md`との実装上の矛盾がない
 ## GitHub Repository Settings v1
 
-- [ ] Settings > External Brainでowner／repository／branchを保存し、app再起動後に復元される。
+- [ ] Settings > 参照資料でowner／repository／branchを保存し、app再起動後に復元される。
 - [ ] PATがマスク表示され、Keychainへ保存・読込み・置換され、UserDefaults／SQLite／ログ／Usageへ保存されない。
 - [ ] Remove Tokenの確認後にKeychain itemが削除され、GitHub writeが利用不可になる。
 - [ ] ローカルDraft／Knowledgeがある状態のRepository変更で警告が表示され、確定後もローカルデータが残る。
 - [ ] Test ConnectionがGitHubへファイルを作成せず、Authentication／Repository／Branch／Draft・Knowledge capabilityを表示する。
 - [ ] invalid token、repository not found、access denied、branch not found、network、rate limitを実通信またはURLProtocolで個別確認する。
-- [ ] Draft保存、Promote、sync、External Brain readが保存済みの同一Repository設定とKeychain tokenを利用する。
+- [ ] Draft保存、Promote、sync、参照資料 readが保存済みの同一Repository設定とKeychain tokenを利用する。
 - [ ] iPhone SE、Dynamic Type、Dark Mode、VoiceOverでSettingsの入力、Show／Hide、確認dialog、status、path表示を確認する。
 
 ## 2026-09-30 最新main統合後の検証

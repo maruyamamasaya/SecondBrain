@@ -1,0 +1,11 @@
+# 公開情報の担当10人を全員フォロー
+
+ユーザーの明示依頼で追加10人のAWS自動投稿を有効にする設定操作。SecondBrainの人物・フォロー・Worker領域としてMATCH。Git root、CURRENT、OPERATIONS、既存follow APIとWorkerの候補選択を照合。
+
+2026-11-20 13:03:21 JSTに、登録スクリプトの安定UUIDで対象10人の存在・有効状態を確認し、PERSONA_FOLLOWSの10件だけを一括Put transactionでfollowing=trueへ変更。各件をConsistentReadで再取得し全員フォロー済みと確認。他の人物・フォロー関係・人物設定は変更していない。
+
+本番スタックUPDATE_COMPLETE、全体自動投稿enabled=true、日次上限200、autopost Schedule ENABLED/rate(5 minutes)を照合。次の通常定期実行から対象となる。専用の生成呼び出し・投稿の作成・上限変更は行っていない。今回設定後の自然発生投稿は未確認。
+
+最初のConditionCheck付きtransactionはデプロイroleにConditionCheckItem権限がなく拒否されたため変更されず。権限を拡張せず、人物状態の事前読み取り確認後、必要なフォロー10件だけのPut transactionで保存・再取得に成功した。
+
+アプリコード変更、ビルド、Simulatorテストなし。テスト端末作成/削除0。前回計測のXCTestDevices容量12KBは今回再計測していない。

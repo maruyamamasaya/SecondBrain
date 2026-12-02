@@ -1,0 +1,41 @@
+{
+  "mode": "built-in image_gen",
+  "assets": [
+    {
+      "name": "shizuku_coffee",
+      "prompt": "Use case: illustration-story. Asset type: square profile icon for SecondBrain Japanese personal AI workspace. Create exactly ONE original fictional character portrait, not an existing anime/VTuber character, not a real person, no collage. Shizuku, an original adult female home coffee brewing guide: short softly layered dark teal-brown hair tucked behind one ear, warm dark green eyes, gentle curious smile. Ivory blouse and muted turquoise barista apron, tiny brass coffee-bean-shaped pin. Quiet pale mint background, subtle warm cafe light, no objects covering her face. Slight three-quarter view facing right. Patient, precise and approachable. Style: polished contemporary Japanese anime portrait, clean fine linework, soft painterly shading, detailed expressive eyes and hair, warm mature professional appearance; consistent high-quality character illustration. Head-and-shoulders, face large and centered, entire hair crown visible with safe background margins, circular crop safe, readable at 44 pixels. Simple opaque background, balanced natural studio lighting. No text, typography, logos, watermark, extra characters, hands or busy scenery.",
+      "png": "shizuku_coffee.png",
+      "jpeg": "shizuku_coffee.jpg"
+    },
+    {
+      "name": "kohaku_coffee",
+      "prompt": "Use case: illustration-story. Asset type: square profile icon for SecondBrain Japanese personal AI workspace. Create exactly ONE original fictional character portrait, not an existing anime/VTuber character, not a real person, no collage. Kohaku, an original adult male coffee culture columnist, around his thirties. Soft medium-length chestnut hair brushed loosely back, warm amber-brown eyes, refined thin round glasses, faint natural stubble, relaxed thoughtful smile. Oatmeal turtleneck and cocoa-brown jacket, very small fountain-pen pin. Pale warm beige background and quiet amber cafe light. Three-quarter view facing left. Reflective, cultured and welcoming. Style: polished contemporary Japanese anime portrait, clean fine linework, soft painterly shading, detailed expressive eyes and hair, warm mature professional appearance; consistent high-quality character illustration. Head-and-shoulders, face large and centered, entire hair crown visible with safe background margins, circular crop safe, readable at 44 pixels. Simple opaque background, balanced natural studio lighting. No text, typography, logos, watermark, extra characters, hands or busy scenery.",
+      "png": "kohaku_coffee.png",
+      "jpeg": "kohaku_coffee.jpg"
+    },
+    {
+      "name": "akari_ai_models",
+      "prompt": "Use case: illustration-story. Asset type: square profile icon for SecondBrain Japanese personal AI workspace. Create exactly ONE original fictional character portrait, not an existing anime/VTuber character, not a real person, no collage. Akari, an original adult female AI-model news editor. Neat straight copper-red bob at jaw length with side part, clear amber eyes, attentive confident slight smile. Crisp cream collared shirt under a muted burnt-orange tailored jacket, tiny simple silver geometric lapel pin. Pale peach-white clean background with subtle abstract light, three-quarter view toward right. Clear, reliable, modern editorial character. Style: polished contemporary Japanese anime portrait, clean fine linework, soft painterly shading, detailed expressive eyes and hair, warm mature professional appearance; consistent high-quality character illustration. Head-and-shoulders, face large and centered, entire hair crown visible with safe background margins, circular crop safe, readable at 44 pixels. Simple opaque background, balanced natural studio lighting. No text, typography, logos, watermark, extra characters, hands or busy scenery.",
+      "png": "akari_ai_models.png",
+      "jpeg": "akari_ai_models.jpg"
+    },
+    {
+      "name": "ritsu_ai_dev",
+      "prompt": "Use case: illustration-story. Asset type: square profile icon for SecondBrain Japanese personal AI workspace. Create exactly ONE original fictional character portrait, not an existing anime/VTuber character, not a real person, no collage. Ritsu, an original adult male AI developer-tools editor. Short slightly tousled deep navy hair, bright cyan-blue eyes, friendly assured smile, clean-shaven. Casual charcoal overshirt over muted blue tee, small unbranded earbuds around the collar, tiny abstract circuit-shaped pin. Soft pale blue background, three-quarter view facing left. Practical, inventive, approachable engineer, no hoodie covering head. Style: polished contemporary Japanese anime portrait, clean fine linework, soft painterly shading, detailed expressive eyes and hair, warm mature professional appearance; consistent high-quality character illustration. Head-and-shoulders, face large and centered, entire hair crown visible with safe background margins, circular crop safe, readable at 44 pixels. Simple opaque background, balanced natural studio lighting. No text, typography, logos, watermark, extra characters, hands or busy scenery.",
+      "png": "ritsu_ai_dev.png",
+      "jpeg": "ritsu_ai_dev.jpg"
+    },
+    {
+      "name": "sena_ai_research",
+      "prompt": "Use case: illustration-story. Asset type: square profile icon for SecondBrain Japanese personal AI workspace. Create exactly ONE original fictional character portrait, not an existing anime/VTuber character, not a real person, no collage. Sena, an original adult female AI research curator. Chin-length softly angled ash-gray bob with charcoal lowlights, thoughtful lavender eyes behind delicate thin oval glasses, calm reserved warm smile. Deep indigo high-collar knit and light gray research-style cardigan, tiny silver constellation-shaped brooch. Pale lavender-gray background with very subtle out-of-focus geometric light. Three-quarter view facing slightly right. Careful, curious and composed, no lab equipment. Style: polished contemporary Japanese anime portrait, clean fine linework, soft painterly shading, detailed expressive eyes and hair, warm mature professional appearance; consistent high-quality character illustration. Head-and-shoulders, face large and centered, entire hair crown visible with safe background margins, circular crop safe, readable at 44 pixels. Simple opaque background, balanced natural studio lighting. No text, typography, logos, watermark, extra characters, hands or busy scenery.",
+      "png": "sena_ai_research.png",
+      "jpeg": "sena_ai_research.jpg"
+    },
+    {
+      "name": "hina_ai_practice",
+      "prompt": "Use case: illustration-story. Asset type: square profile icon for SecondBrain Japanese personal AI workspace. Create exactly ONE original fictional character portrait, not an existing anime/VTuber character, not a real person, no collage. Hina, an original adult female everyday AI experimentation guide. Warm honey-blonde hair in a loose low ponytail with a few short face-framing strands, lively moss-green eyes, open friendly smile. Soft butter-yellow cardigan over a white shirt, forest-green shoulder strap from a simple makers apron, small bright green square hair clip. Pale warm yellow background with fresh soft light. Three-quarter view facing left. Hands-on, welcoming, curious, down-to-earth. Visually distinct from a pink-haired idol. Style: polished contemporary Japanese anime portrait, clean fine linework, soft painterly shading, detailed expressive eyes and hair, warm mature professional appearance; consistent high-quality character illustration. Head-and-shoulders, face large and centered, entire hair crown visible with safe background margins, circular crop safe, readable at 44 pixels. Simple opaque background, balanced natural studio lighting. No text, typography, logos, watermark, extra characters, hands or busy scenery.",
+      "png": "hina_ai_practice.png",
+      "jpeg": "hina_ai_practice.jpg"
+    }
+  ]
+}

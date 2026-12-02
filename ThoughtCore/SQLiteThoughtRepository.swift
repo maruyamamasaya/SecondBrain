@@ -1,4 +1,10 @@
 import Foundation
+import Dispatch
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
 #if canImport(SQLite3)
 import SQLite3
 #else
@@ -17,10 +23,10 @@ public enum SQLiteThoughtRepositoryError: Error, LocalizedError, Equatable {
         switch self {
         case .open(let message): "SQLiteを開けませんでした: \(message)"
         case .database(let message): "SQLite操作に失敗しました: \(message)"
-        case .invalidRecord: "SQLite内のThoughtデータが不正です。"
+        case .invalidRecord: "SQLite内の投稿データが不正です。"
         case .migration(let message): "JSON migrationに失敗しました: \(message)"
-        case .selfRelation: "Thoughtを自分自身の続きにはできません。"
-        case .cycle: "Thought Historyに循環するRelationは作成できません。"
+        case .selfRelation: "投稿を自分自身の続きにはできません。"
+        case .cycle: "会話履歴に循環する関係は作成できません。"
         }
     }
 }
@@ -39,8 +45,8 @@ public enum AIPersonaPersistenceError: Error, LocalizedError, Equatable {
     }
 }
 
-public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRepository, ThoughtMentionRepository, AIPersonaRepository, AIThoughtReplyRepository, HumanThoughtReplyRepository, ThoughtRelationRepository, ThoughtContinuationRepository, ThoughtTagRepository, ThoughtAnalyticsRepository, ReviewSummaryRepository, DailySummaryRepository, WeeklyReviewRepository, SecondBrainAppRepository, PersonaRepository, AIAPIUsageRepository, AIAPIUsageAnalyticsRepository, KnowledgeDraftRepository, KnowledgeLifecycleEventRepository, @unchecked Sendable {
-    public static let schemaVersion: Int32 = 22
+public final class SQLiteThoughtRepository: ThoughtViewRepository, ThoughtBookmarkRepository, AILetterRepository, ThoughtRepository, AuthoredThoughtRepository, ThoughtMentionRepository, AIPersonaRepository, AIThoughtReplyRepository, HumanThoughtReplyRepository, ThoughtRelationRepository, ThoughtContinuationRepository, ThoughtTagRepository, ThoughtAnalyticsRepository, ReviewSummaryRepository, DailySummaryRepository, WeeklyReviewRepository, SecondBrainAppRepository, PersonaRepository, AIAPIUsageRepository, AIAPIUsageAnalyticsRepository, KnowledgeDraftRepository, KnowledgeLifecycleEventRepository, @unchecked Sendable {
+    public static let schemaVersion: Int32 = 32
     private static let localAccountID = "owner"
 
     private let databaseURL: URL
@@ -48,6 +54,12 @@ public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRe
     private let fileManager: FileManager
     private let lock = NSLock()
     private var database: OpaquePointer?
+    private var rollingBackupDirty = false
+    private var lastBackedUpChangeCount: Int32?
+    private var rollingBackupRequest: UUID?
+    private var initializing = true
+    private static let rollingBackupDelay: TimeInterval = 5
+
 
     public convenience init(fileManager: FileManager = .default) throws {
         let baseURL = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -58,6 +70,8 @@ public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRe
             legacyJSONURL: directory.appendingPathComponent("thoughts.json"),
             fileManager: fileManager
         )
+        let count = try backfillHistoricalAITagsIfNeeded()
+        NSLog("[ThoughtTags] historical backfill updated=%d", count)
     }
 
     public init(databaseURL: URL, legacyJSONURL: URL? = nil, fileManager: FileManager = .default) throws {
@@ -73,7 +87,13 @@ public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRe
             try migrateLegacyJSONIfNeeded()
             try validateDatabaseHealth()
             _ = try seedDefaultAppsIfNeededLocked(now: Date())
-            createRollingBackupIfPossible()
+            initializing = false
+            rollingBackupDirty = true
+            do { try flushRollingBackup() }
+            catch {
+                NSLog("Thought database initial backup failed: %@", String(describing: error))
+                lock.withLock { scheduleRollingBackupLocked() }
+            }
         } catch {
             if let database { sqlite3_close(database) }
             database = nil
@@ -82,7 +102,14 @@ public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRe
         }
     }
 
-    deinit { if let database { sqlite3_close(database) } }
+    deinit {
+        // A queued backup holds only a weak reference; finish pending work before closing.
+        if fileManager.fileExists(atPath: databaseURL.path), hasUnbackedChangesLocked {
+            do { try writeRollingBackupLocked() }
+            catch { NSLog("Thought database final backup failed: %@", String(describing: error)) }
+        }
+        if let database { sqlite3_close(database) }
+    }
 
     public var canonicalDatabaseURL: URL { databaseURL }
 
@@ -91,7 +118,123 @@ public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRe
     public func createSnapshot(at destinationURL: URL) throws {
         try lock.withLock {
             guard let database else { throw SQLiteThoughtRepositoryError.open("database is closed") }
-            try Self.createSnapshot(from: database, at: destinationURL, fileManager: fileManager)
+            guard destinationURL.isFileURL else { throw SQLiteThoughtRepositoryError.invalidRecord }
+            let target = destinationURL.resolvingSymlinksInPath().standardizedFileURL
+            let protected = [databaseURL, URL(fileURLWithPath: databaseURL.path + "-wal"), URL(fileURLWithPath: databaseURL.path + "-shm")]
+                .map { $0.resolvingSymlinksInPath().standardizedFileURL }
+            guard !protected.contains(target) else { throw SQLiteThoughtRepositoryError.invalidRecord }
+            // 既存の保存先を先に削除せず、完成したsnapshotだけを同じdirectoryで置き換える。
+            let temporary = destinationURL.deletingLastPathComponent().appendingPathComponent(".snapshot-\(UUID().uuidString).sqlite3")
+            defer { try? fileManager.removeItem(at: temporary) }
+            try Self.createSnapshot(from: database, at: temporary, fileManager: fileManager)
+            try Self.replaceBackupFile(temporary, at: destinationURL)
+        }
+    }
+
+    public func setBookmarked(_ saved: Bool, thoughtID: UUID, at date: Date) throws {
+        try lock.withLock {
+            guard let thought = try queryByID(thoughtID), thought.deletedAt == nil else { throw SQLiteThoughtRepositoryError.invalidRecord }
+            try transaction {
+                let statement = try prepare(saved ? "INSERT OR IGNORE INTO thought_bookmarks(thought_id, saved_at) VALUES (?, ?)" : "DELETE FROM thought_bookmarks WHERE thought_id = ?")
+                defer { sqlite3_finalize(statement) }
+                try bind(thoughtID.uuidString, to: 1, in: statement)
+                if saved { try bind(date.timeIntervalSince1970, to: 2, in: statement) }
+                try stepDone(statement)
+            }
+            createRollingBackupIfPossible()
+        }
+    }
+    public func fetchBookmarkedThoughts() throws -> [Thought] {
+        try lock.withLock {
+            try query("SELECT t.id, t.body, t.created_at, t.updated_at, t.deleted_at FROM thought_bookmarks b JOIN thoughts t ON t.id = b.thought_id WHERE t.deleted_at IS NULL ORDER BY b.saved_at DESC, t.id DESC")
+        }
+    }
+    public func saveLetter(_ letter: AILetter) throws {
+        guard (300...1200).contains(letter.body.count), !letter.sourceKey.isEmpty, letter.sourceURL?.scheme == "https",
+              !letter.matchReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !letter.thoughtIDs.isEmpty else { throw SQLiteThoughtRepositoryError.invalidRecord }
+        try lock.withLock {
+            let author = try queryPersona(id: letter.personaID)
+            guard author.kind == .ai, author.deletedAt == nil else { throw SQLiteThoughtRepositoryError.invalidRecord }
+            try transaction {
+                let s = try prepare("INSERT OR IGNORE INTO ai_letters(id, persona_id, sender_name, body, created_at, read_at, source_key, source_url, match_reason, thought_ids_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                defer { sqlite3_finalize(s) }
+                try bind(letter.id.uuidString, to: 1, in: s); try bind(letter.personaID.uuidString, to: 2, in: s)
+                try bind(letter.senderName, to: 3, in: s); try bind(letter.body, to: 4, in: s)
+                try bind(letter.createdAt.timeIntervalSince1970, to: 5, in: s)
+                if let date = letter.readAt { try bind(date.timeIntervalSince1970, to: 6, in: s) }
+                try bind(letter.sourceKey, to: 7, in: s)
+                if let url = letter.sourceURL { try bind(url.absoluteString, to: 8, in: s) }
+                try bind(letter.matchReason, to: 9, in: s)
+                try bind(String(decoding: JSONEncoder().encode(letter.thoughtIDs), as: UTF8.self), to: 10, in: s)
+                try stepDone(s)
+            }
+            createRollingBackupIfPossible()
+        }
+    }
+    public func fetchLetters() throws -> [AILetter] {
+        try lock.withLock {
+            let s = try prepare("SELECT id, persona_id, sender_name, body, created_at, read_at, source_key, source_url, match_reason, thought_ids_json FROM ai_letters ORDER BY created_at DESC, id DESC")
+            defer { sqlite3_finalize(s) }
+            var letters: [AILetter] = []
+            var status = sqlite3_step(s)
+            while status == SQLITE_ROW {
+                guard let id = UUID(uuidString: text(s, 0)), let personaID = UUID(uuidString: text(s, 1)) else { throw SQLiteThoughtRepositoryError.invalidRecord }
+                letters.append(AILetter(id: id, personaID: personaID, senderName: text(s, 2), body: text(s, 3), createdAt: Date(timeIntervalSince1970: sqlite3_column_double(s, 4)), readAt: sqlite3_column_type(s, 5) == SQLITE_NULL ? nil : Date(timeIntervalSince1970: sqlite3_column_double(s, 5)), sourceKey: text(s, 6), sourceURL: URL(string: text(s, 7)), matchReason: text(s, 8), thoughtIDs: try JSONDecoder().decode([UUID].self, from: Data(text(s, 9).utf8))))
+                status = sqlite3_step(s)
+            }
+            guard status == SQLITE_DONE else { throw lastError() }
+            return letters
+        }
+    }
+    public func markLetterRead(id: UUID, at date: Date) throws {
+        try lock.withLock {
+            let s = try prepare("UPDATE ai_letters SET read_at = COALESCE(read_at, ?) WHERE id = ?")
+            defer { sqlite3_finalize(s) }
+            try bind(date.timeIntervalSince1970, to: 1, in: s); try bind(id.uuidString, to: 2, in: s); try stepDone(s)
+            createRollingBackupIfPossible()
+        }
+    }
+    public func reserveLetterAttempt(key: String, at date: Date) throws -> Bool {
+        try lock.withLock {
+            var reserved = false
+            try transaction {
+                let count = try prepare("SELECT COUNT(*) FROM ai_letter_attempts WHERE attempted_at > ?")
+                defer { sqlite3_finalize(count) }
+                try bind(date.addingTimeInterval(-86400).timeIntervalSince1970, to: 1, in: count)
+                guard sqlite3_step(count) == SQLITE_ROW else { throw lastError() }
+                guard sqlite3_column_int64(count, 0) < 3 else { return }
+                let s = try prepare("INSERT OR IGNORE INTO ai_letter_attempts(day, attempted_at) VALUES (?, ?)")
+                defer { sqlite3_finalize(s) }
+                try bind(key, to: 1, in: s); try bind(date.timeIntervalSince1970, to: 2, in: s); try stepDone(s)
+                reserved = sqlite3_changes(database) == 1
+            }
+            if reserved { createRollingBackupIfPossible() }
+            return reserved
+        }
+    }
+
+    public func saveInterestSummary(_ summary: AIInterestSummary) throws {
+        try lock.withLock {
+            try transaction {
+                let s = try prepare("INSERT OR IGNORE INTO ai_interest_summaries(id, window_start, created_at, body, thought_ids_json) VALUES (?, ?, ?, ?, ?)")
+                defer { sqlite3_finalize(s) }
+                try bind(summary.id, to: 1, in: s); try bind(summary.windowStart.timeIntervalSince1970, to: 2, in: s)
+                try bind(summary.createdAt.timeIntervalSince1970, to: 3, in: s); try bind(summary.body, to: 4, in: s)
+                try bind(String(decoding: JSONEncoder().encode(summary.thoughtIDs), as: UTF8.self), to: 5, in: s); try stepDone(s)
+            }
+            createRollingBackupIfPossible()
+        }
+    }
+    public func fetchInterestSummaries() throws -> [AIInterestSummary] {
+        try lock.withLock {
+            let s = try prepare("SELECT id, window_start, created_at, body, thought_ids_json FROM ai_interest_summaries ORDER BY created_at DESC, id DESC LIMIT 30")
+            defer { sqlite3_finalize(s) }
+            var values: [AIInterestSummary] = []; var status = sqlite3_step(s)
+            while status == SQLITE_ROW {
+                values.append(.init(id: text(s, 0), windowStart: Date(timeIntervalSince1970: sqlite3_column_double(s, 1)), createdAt: Date(timeIntervalSince1970: sqlite3_column_double(s, 2)), body: text(s, 3), thoughtIDs: try JSONDecoder().decode([UUID].self, from: Data(text(s, 4).utf8))))
+                status = sqlite3_step(s)
+            }
+            guard status == SQLITE_DONE else { throw lastError() }; return values
         }
     }
 
@@ -120,9 +263,25 @@ public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRe
     }
 
     public func create(_ thought: Thought, authorPersonaID: UUID, mentions: [ThoughtMention]) throws {
+        try create(thought, authorPersonaID: authorPersonaID, mentions: mentions, photoJPEG: nil)
+    }
+
+    public static let maximumThoughtPhotoBytes = 2 * 1024 * 1024
+
+    public func create(_ thought: Thought, authorPersonaID: UUID, mentions: [ThoughtMention], photoJPEG: Data?) throws {
+        try create(thought, authorPersonaID: authorPersonaID, mentions: mentions, photoJPEGs: photoJPEG.map { [$0] } ?? [])
+    }
+    public func create(_ thought: Thought, authorPersonaID: UUID, mentions: [ThoughtMention], photoJPEGs: [Data]) throws {
+        guard photoJPEGs.count <= 4 else { throw SQLiteThoughtRepositoryError.invalidRecord }
         try lock.withLock {
             try transaction {
                 try executeThoughtInsert(thought, conflictClause: ""); try executeThoughtAuthorInsert(thoughtID: thought.id, personaID: authorPersonaID)
+                if let first = photoJPEGs.first {
+                    try insertThoughtPhoto(first, id: thought.id)
+                    for (offset, data) in photoJPEGs.dropFirst().enumerated() {
+                        try insertAdditionalPhoto(data, id: thought.id, position: offset + 1)
+                    }
+                }
                 for mention in mentions {
                     guard mention.thoughtID == thought.id else { throw SQLiteThoughtRepositoryError.invalidRecord }
                     let statement = try prepare("INSERT INTO thought_mentions (thought_id, persona_id, handle_snapshot, range_location, range_length, created_at) SELECT ?, id, ?, ?, ?, ? FROM personas WHERE id = ? AND deleted_at IS NULL")
@@ -132,6 +291,78 @@ public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRe
                 }
             }
             createRollingBackupIfPossible()
+        }
+    }
+
+    public func attachGeneratedThoughtPhoto(_ jpeg: Data, id: UUID) throws {
+        try attachGeneratedThoughtPhotos([jpeg], id: id)
+    }
+    private func attachGeneratedThoughtPhotoUnlocked(_ jpeg: Data, id: UUID) throws {
+            let statement = try prepare("""
+                SELECT 1 FROM thoughts t JOIN ai_post_generations g ON g.thought_id = t.id
+                WHERE t.id = ? AND t.deleted_at IS NULL AND g.generation_kind = 'standalone'
+                """)
+            defer { sqlite3_finalize(statement) }
+            try bind(id.uuidString, to: 1, in: statement)
+            guard sqlite3_step(statement) == SQLITE_ROW else { throw SQLiteThoughtRepositoryError.invalidRecord }
+            sqlite3_reset(statement)
+            try insertThoughtPhoto(jpeg, id: id)
+    }
+
+    private func insertThoughtPhoto(_ jpeg: Data, id: UUID) throws {
+        guard jpeg.count <= Self.maximumThoughtPhotoBytes,
+              jpeg.starts(with: [0xFF, 0xD8, 0xFF]) else { throw SQLiteThoughtRepositoryError.invalidRecord }
+        let statement = try prepare("INSERT INTO thought_photos (thought_id, jpeg) VALUES (?, ?)")
+        defer { sqlite3_finalize(statement) }
+        try bind(id.uuidString, to: 1, in: statement)
+        try bindOptional(jpeg, to: 2, in: statement)
+        try stepDone(statement)
+    }
+
+    public func fetchThoughtPhotoIDs(for thoughtIDs: [UUID]) throws -> Set<UUID> {
+        guard !thoughtIDs.isEmpty else { return [] }
+        return try lock.withLock {
+            var result: Set<UUID> = []
+            let ids = Array(Set(thoughtIDs))
+            for start in stride(from: 0, to: ids.count, by: 400) {
+                let batch = Array(ids[start..<min(start + 400, ids.count)])
+                let placeholders = Array(repeating: "?", count: batch.count).joined(separator: ",")
+                let statement = try prepare("""
+                    SELECT p.thought_id FROM thought_photos p JOIN thoughts t ON t.id = p.thought_id
+                    WHERE t.deleted_at IS NULL AND p.thought_id IN (\(placeholders))
+                    """)
+                defer { sqlite3_finalize(statement) }
+                for (offset, id) in batch.enumerated() {
+                    try bind(id.uuidString, to: Int32(offset + 1), in: statement)
+                }
+                var step = sqlite3_step(statement)
+                while step == SQLITE_ROW {
+                    if let text = sqlite3_column_text(statement, 0), let id = UUID(uuidString: String(cString: text)) {
+                        result.insert(id)
+                    }
+                    step = sqlite3_step(statement)
+                }
+                guard step == SQLITE_DONE else { throw lastError() }
+            }
+            return result
+        }
+    }
+
+    public func fetchThoughtPhoto(id: UUID) throws -> Data? {
+        try lock.withLock {
+            let statement = try prepare("""
+                SELECT p.jpeg FROM thought_photos p JOIN thoughts t ON t.id = p.thought_id
+                WHERE p.thought_id = ? AND t.deleted_at IS NULL
+                """)
+            defer { sqlite3_finalize(statement) }
+            try bind(id.uuidString, to: 1, in: statement)
+            switch sqlite3_step(statement) {
+            case SQLITE_DONE: return nil
+            case SQLITE_ROW:
+                guard let bytes = sqlite3_column_blob(statement, 0) else { throw SQLiteThoughtRepositoryError.invalidRecord }
+                return Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, 0)))
+            default: throw lastError()
+            }
         }
     }
 
@@ -215,19 +446,37 @@ public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRe
 
     public func updatePersona(_ persona: Persona) throws {
         try lock.withLock {
-            guard ActorHandle.normalize(persona.handle) == persona.handle else { throw SQLiteThoughtRepositoryError.invalidRecord }
-            let statement = try prepare("UPDATE personas SET display_name = ?, handle = ?, icon_data = ?, icon_mime_type = ?, updated_at = ?, deleted_at = ? WHERE id = ?")
-            defer { sqlite3_finalize(statement) }
-            try bind(persona.displayName, to: 1, in: statement)
-            try bind(persona.handle, to: 2, in: statement)
-            try bindOptional(persona.iconData, to: 3, in: statement)
-            try bindOptional(persona.iconMIMEType, to: 4, in: statement)
-            try bind(persona.updatedAt.timeIntervalSince1970, to: 5, in: statement)
-            try bindOptional(persona.deletedAt?.timeIntervalSince1970, to: 6, in: statement)
-            try bind(persona.id.uuidString, to: 7, in: statement)
-            guard sqlite3_step(statement) == SQLITE_DONE, sqlite3_changes(database) == 1 else { throw lastError() }
+            try executePersonaUpdate(persona)
             createRollingBackupIfPossible()
         }
+    }
+
+    public func updateAIPersona(_ persona: Persona, configuration: AIPersonaConfiguration) throws {
+        try lock.withLock {
+            try transaction {
+                let current = try queryPersona(id: persona.id)
+                guard current.kind == .ai, current.deletedAt == nil,
+                      persona.kind == .ai, persona.deletedAt == nil,
+                      persona.id == configuration.personaID else { throw AIPostError.inactivePersona }
+                try executePersonaUpdate(persona)
+                try executeAIConfigurationUpsert(configuration)
+            }
+            createRollingBackupIfPossible()
+        }
+    }
+
+    private func executePersonaUpdate(_ persona: Persona) throws {
+        guard ActorHandle.normalize(persona.handle) == persona.handle else { throw SQLiteThoughtRepositoryError.invalidRecord }
+        let statement = try prepare("UPDATE personas SET display_name = ?, handle = ?, icon_data = ?, icon_mime_type = ?, updated_at = ?, deleted_at = ? WHERE id = ?")
+        defer { sqlite3_finalize(statement) }
+        try bind(persona.displayName, to: 1, in: statement)
+        try bind(persona.handle, to: 2, in: statement)
+        try bindOptional(persona.iconData, to: 3, in: statement)
+        try bindOptional(persona.iconMIMEType, to: 4, in: statement)
+        try bind(persona.updatedAt.timeIntervalSince1970, to: 5, in: statement)
+        try bindOptional(persona.deletedAt?.timeIntervalSince1970, to: 6, in: statement)
+        try bind(persona.id.uuidString, to: 7, in: statement)
+        guard sqlite3_step(statement) == SQLITE_DONE, sqlite3_changes(database) == 1 else { throw lastError() }
     }
 
     public func deactivatePersona(id: UUID, at date: Date) throws -> Bool {
@@ -245,12 +494,18 @@ public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRe
 
     public func fetchAIConfigurations() throws -> [UUID: AIPersonaConfiguration] {
         try lock.withLock {
-            let statement = try prepare("SELECT persona_id, role, instructions, auto_reply_enabled, provider, updated_at FROM ai_persona_configurations")
+            let statement = try prepare("SELECT persona_id, role, instructions, auto_reply_enabled, provider, updated_at, character_parameters_json, skills_json FROM ai_persona_configurations")
             defer { sqlite3_finalize(statement) }
             var output: [UUID: AIPersonaConfiguration] = [:]; var result = sqlite3_step(statement)
             while result == SQLITE_ROW {
                 guard let idText = sqlite3_column_text(statement, 0), let roleText = sqlite3_column_text(statement, 1), let instructionsText = sqlite3_column_text(statement, 2), let providerText = sqlite3_column_text(statement, 4), let id = UUID(uuidString: String(cString: idText)), let provider = AIProvider(rawValue: String(cString: providerText)) else { throw SQLiteThoughtRepositoryError.invalidRecord }
-                output[id] = AIPersonaConfiguration(personaID: id, role: String(cString: roleText), instructions: String(cString: instructionsText), autoReplyEnabled: sqlite3_column_int(statement, 3) != 0, provider: provider, updatedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 5))); result = sqlite3_step(statement)
+                let parameters = try sqlite3_column_text(statement, 6).map { text in
+                    try JSONDecoder().decode([AIPersonaCharacterParameter].self, from: Data(String(cString: text).utf8))
+                } ?? []
+                let skills = try sqlite3_column_text(statement, 7).map {
+                    try JSONDecoder().decode([AIPersonaSkill].self, from: Data(String(cString: $0).utf8))
+                } ?? []
+                output[id] = AIPersonaConfiguration(personaID: id, role: String(cString: roleText), instructions: String(cString: instructionsText), autoReplyEnabled: sqlite3_column_int(statement, 3) != 0, provider: provider, updatedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 5)), characterParameters: parameters, enabledSkills: skills); result = sqlite3_step(statement)
             }
             guard result == SQLITE_DONE else { throw lastError() }; return output
         }
@@ -289,21 +544,300 @@ public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRe
         }
     }
 
-    public func saveGeneratedThought(_ thought: Thought, authorPersonaID: UUID, generation: AIPostGeneration) throws {
+    public func importAIPersonas(_ archive: AIPersonaArchive, cloudScope: String? = nil,
+                                 versions: [UUID: CloudPersonaSyncVersion] = [:]) throws {
+        try archive.validate()
+        if let cloudScope {
+            guard !cloudScope.isEmpty, Set(versions.keys) == Set(archive.personas.map { $0.persona.id }),
+                  versions.values.allSatisfy({ $0.revision > 0 }) else { throw SQLiteThoughtRepositoryError.invalidRecord }
+        }
         try lock.withLock {
             try transaction {
-                let author = try queryPersona(id: authorPersonaID)
-                guard author.kind == .ai, author.deletedAt == nil,
-                      generation.thoughtID == thought.id, generation.personaID == authorPersonaID,
-                      generation.kind == .standalone, generation.replyTargetThoughtID == nil else { throw SQLiteThoughtRepositoryError.invalidRecord }
-                try executeThoughtInsert(thought, conflictClause: ""); try executeThoughtAuthorInsert(thoughtID: thought.id, personaID: authorPersonaID)
-                let statement = try prepare("INSERT INTO ai_post_generations (thought_id, persona_id, user_request, provider, model, prompt_version, generated_at, generation_kind, reply_target_thought_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'standalone', NULL)")
-                defer { sqlite3_finalize(statement) }
-                try bind(generation.thoughtID.uuidString, to: 1, in: statement); try bind(generation.personaID.uuidString, to: 2, in: statement); try bind(generation.userRequest, to: 3, in: statement); try bind(generation.provider, to: 4, in: statement); try bind(generation.model, to: 5, in: statement); try bind(Int32(generation.promptVersion), to: 6, in: statement); try bind(generation.generatedAt.timeIntervalSince1970, to: 7, in: statement)
-                guard sqlite3_step(statement) == SQLITE_DONE else { throw lastError() }
+                // Import needs identities/handles only, never every existing JPEG blob.
+                let lookup = try prepare("SELECT id,handle,kind FROM personas")
+                defer { sqlite3_finalize(lookup) }
+                var byID: [UUID: PersonaKind] = [:]
+                var byHandle: [String: UUID] = [:]
+                var result = sqlite3_step(lookup)
+                while result == SQLITE_ROW {
+                    guard let id = UUID(uuidString: text(lookup,0)), let kind = PersonaKind(rawValue: text(lookup,2)) else { throw SQLiteThoughtRepositoryError.invalidRecord }
+                    byID[id] = kind; byHandle[text(lookup,1).lowercased()] = id
+                    result = sqlite3_step(lookup)
+                }
+                guard result == SQLITE_DONE else { throw lastError() }
+                for entry in archive.personas {
+                    let persona = entry.persona
+                    if let owner = byHandle[persona.handle], owner != persona.id {
+                        throw AIPersonaArchive.ArchiveError.conflict(persona.handle)
+                    }
+                    if let current = byID[persona.id] {
+                        guard current == .ai else {
+                            throw AIPersonaArchive.ArchiveError.conflict(persona.handle)
+                        }
+                        try executePersonaUpdate(persona)
+                    } else {
+                        try executePersonaInsert(persona)
+                    }
+                    if let configuration = entry.configuration {
+                        try executeAIConfigurationUpsert(configuration)
+                    }
+                    if let scope = cloudScope, let version = versions[persona.id] {
+                        let statement = try prepare("INSERT INTO cloud_persona_sync(scope,persona_id,revision,icon_sha,sync_token,preferences_json) VALUES(?,?,?,?,?,?) ON CONFLICT(scope,persona_id) DO UPDATE SET revision=excluded.revision,icon_sha=excluded.icon_sha,sync_token=excluded.sync_token,preferences_json=excluded.preferences_json")
+                        defer { sqlite3_finalize(statement) }
+                        try bind(scope,to:1,in:statement); try bind(persona.id.uuidString,to:2,in:statement)
+                        try bind(Int64(version.revision),to:3,in:statement); try bindOptional(version.iconSHA256,to:4,in:statement); try bindOptional(version.syncToken,to:5,in:statement)
+                        var identity = persona
+                        identity.iconData = nil; identity.iconMIMEType = nil
+                        let preferences = AIPersonaArchive.Entry(persona: identity, configuration: nil,
+                            externalBrain: entry.externalBrain, automaticPostEnabled: entry.automaticPostEnabled,
+                            automaticNewsTopics: entry.automaticNewsTopics, automaticPostTopicMode: entry.automaticPostTopicMode)
+                        try bind(String(decoding: JSONEncoder().encode(preferences), as: UTF8.self),to:6,in:statement)
+                        try stepDone(statement)
+                    }
+                }
             }
             createRollingBackupIfPossible()
         }
+    }
+
+    /// UserDefaultsの適用前に終了しても、通信なしで同じ設定を再適用できる。
+    public func cloudPersonaSyncPreferences(scope: String) throws -> [AIPersonaArchive.Entry] {
+        try lock.withLock {
+            let statement = try prepare("SELECT c.preferences_json FROM cloud_persona_sync c JOIN personas p ON p.id=c.persona_id WHERE c.scope=?")
+            defer { sqlite3_finalize(statement) }; try bind(scope,to:1,in:statement)
+            var entries: [AIPersonaArchive.Entry] = []
+            var result = sqlite3_step(statement)
+            while result == SQLITE_ROW {
+                entries.append(try JSONDecoder().decode(AIPersonaArchive.Entry.self, from: Data(text(statement,0).utf8)))
+                result = sqlite3_step(statement)
+            }
+            guard result == SQLITE_DONE else { throw lastError() }; return entries
+        }
+    }
+
+    public func cloudPersonaSyncVersions(scope: String) throws -> [UUID: CloudPersonaSyncVersion] {
+        try lock.withLock {
+            let statement = try prepare("SELECT c.persona_id,c.revision,c.icon_sha,c.sync_token FROM cloud_persona_sync c JOIN personas p ON p.id=c.persona_id WHERE c.scope=?")
+            defer { sqlite3_finalize(statement) }; try bind(scope,to:1,in:statement)
+            var values: [UUID: CloudPersonaSyncVersion] = [:]
+            var result = sqlite3_step(statement)
+            while result == SQLITE_ROW {
+                guard let id = UUID(uuidString: text(statement,0)) else { throw SQLiteThoughtRepositoryError.invalidRecord }
+                values[id] = CloudPersonaSyncVersion(revision: Int(sqlite3_column_int64(statement,1)), iconSHA256: optionalText(statement,2), syncToken: optionalText(statement,3))
+                result = sqlite3_step(statement)
+            }
+            guard result == SQLITE_DONE else { throw lastError() }; return values
+        }
+    }
+
+    public func saveCloudPersonaIcon(_ jpeg: Data, id: UUID, scope: String, revision: Int, sha256: String) throws {
+        guard jpeg.count <= 256 * 1024, jpeg.starts(with: [0xFF,0xD8,0xFF]),
+              sha256.count == 64, sha256.allSatisfy({ "0123456789abcdef".contains($0) }) else { throw SQLiteThoughtRepositoryError.invalidRecord }
+        try lock.withLock {
+            try transaction {
+                let state = try prepare("UPDATE cloud_persona_sync SET icon_sha=? WHERE scope=? AND persona_id=? AND revision=?")
+                defer { sqlite3_finalize(state) }
+                try bind(sha256,to:1,in:state); try bind(scope,to:2,in:state); try bind(id.uuidString,to:3,in:state)
+                try bind(Int64(revision),to:4,in:state); try stepDone(state)
+                guard sqlite3_changes(database) == 1 else { throw SQLiteThoughtRepositoryError.invalidRecord }
+                let image = try prepare("UPDATE personas SET icon_data=?,icon_mime_type='image/jpeg' WHERE id=?")
+                defer { sqlite3_finalize(image) }; try bindOptional(jpeg,to:1,in:image); try bind(id.uuidString,to:2,in:image)
+                try stepDone(image)
+            }
+            createRollingBackupIfPossible()
+        }
+    }
+
+    /// 再取得や同期途中の終了でも同じ投稿を増やさない。soft delete済みのUUIDも保持する。
+    @discardableResult
+    public func importCloudPost(_ post: CloudPost) throws -> Bool {
+        let (thought, generation) = try post.records()
+        return try lock.withLock {
+            var inserted = false
+            try transaction {
+                let statement = try prepare("SELECT t.body, a.persona_id FROM thoughts t LEFT JOIN thought_authors a ON a.thought_id = t.id WHERE t.id = ?")
+                defer { sqlite3_finalize(statement) }
+                try bind(post.id.uuidString, to: 1, in: statement)
+                let result = sqlite3_step(statement)
+                if result == SQLITE_ROW {
+                    guard String(cString: sqlite3_column_text(statement, 0)) == post.body,
+                          let author = sqlite3_column_text(statement, 1), String(cString: author) == post.personaId.uuidString else {
+                        throw SQLiteThoughtRepositoryError.invalidRecord
+                    }
+                    if let parentID = post.parentId {
+                        let existing = try queryRelations(where: "source_thought_id = ?", id: post.id)
+                        guard existing.count == 1, existing[0].type == .repliesTo,
+                              existing[0].targetThoughtID == parentID else { throw SQLiteThoughtRepositoryError.invalidRecord }
+                    }
+                    return
+                }
+                guard result == SQLITE_DONE else { throw lastError() }
+                if let parentID = post.parentId {
+                    guard try queryByID(parentID) != nil else { throw SQLiteThoughtRepositoryError.invalidRecord }
+                }
+                try insertGeneratedThought(thought, authorPersonaID: post.personaId, generation: generation, allowInactive: true, allowCloudReply: post.parentId != nil)
+                if let parentID = post.parentId {
+                    let relation = ThoughtRelation(sourceThoughtID: post.id, targetThoughtID: parentID, type: .repliesTo, createdAt: thought.createdAt)
+                    try validate(relation); try executeRelationInsert(relation)
+                }
+                inserted = true
+            }
+            if inserted { createRollingBackupIfPossible() }
+            return inserted
+        }
+    }
+
+    /// 同期位置は保存済み原本から求め、バックアップ復元後も未取得分を読み飛ばさない。
+    public func cloudWorkspaceCursor() throws -> String {
+        try lock.withLock {
+            let statement = try prepare("SELECT COALESCE(MAX(sequence), '0') FROM cloud_workspace_posts")
+            defer { sqlite3_finalize(statement) }
+            guard sqlite3_step(statement) == SQLITE_ROW else { throw lastError() }
+            return text(statement, 0)
+        }
+    }
+
+    /// 原文・投稿者・会話の関係を原子的に追加。既存ローカルUUIDと衝突した場合は変更しない。
+    @discardableResult
+    public func importCloudWorkspacePost(_ post: CloudWorkspacePost) throws -> Bool {
+        let thought = try post.thought()
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        let record = String(decoding: try encoder.encode(post), as: UTF8.self)
+        return try lock.withLock {
+            var inserted = false
+            try transaction {
+                let stored = try prepare("SELECT record_json FROM cloud_workspace_posts WHERE thought_id = ?")
+                defer { sqlite3_finalize(stored) }
+                try bind(post.id.uuidString, to: 1, in: stored)
+                let result = sqlite3_step(stored)
+                if result == SQLITE_ROW {
+                    guard text(stored, 0) == record else { throw SQLiteThoughtRepositoryError.invalidRecord }
+                    return // soft delete・タグ・ブックマークなど端末の操作は書き戻さない。
+                }
+                guard result == SQLITE_DONE, try queryByID(post.id) == nil else { throw SQLiteThoughtRepositoryError.invalidRecord }
+                let author = try queryPersona(id: post.personaId)
+                guard author.kind == (post.role == "human" ? .human : .ai) else { throw SQLiteThoughtRepositoryError.invalidRecord }
+                if let parentID = post.parentId {
+                    let parent = try prepare("SELECT thread_id FROM cloud_workspace_posts WHERE thought_id = ?")
+                    defer { sqlite3_finalize(parent) }
+                    try bind(parentID.uuidString, to: 1, in: parent)
+                    guard sqlite3_step(parent) == SQLITE_ROW, text(parent, 0) == post.threadId.uuidString else { throw SQLiteThoughtRepositoryError.invalidRecord }
+                }
+                try executeThoughtInsert(thought, conflictClause: "")
+                try executeThoughtAuthorInsert(thoughtID: post.id, personaID: post.personaId)
+                try attachAutomaticTags(to: thought)
+                if let parentID = post.parentId {
+                    let relation = ThoughtRelation(sourceThoughtID: post.id, targetThoughtID: parentID, type: .repliesTo, createdAt: thought.createdAt)
+                    try validate(relation); try executeRelationInsert(relation)
+                }
+                if post.role == "ai" {
+                    let g = try prepare("INSERT INTO ai_post_generations(thought_id,persona_id,user_request,provider,model,prompt_version,generated_at,generation_kind,reply_target_thought_id,sources_json) VALUES(?,?,?,?,?,1,?,'reply',?,'[]')")
+                    defer { sqlite3_finalize(g) }
+                    for (offset, value) in [post.id.uuidString, post.personaId.uuidString, "Webからの会話", AIProvider.openAI.rawValue, post.model].enumerated() {
+                        try bind(value, to: Int32(offset + 1), in: g)
+                    }
+                    try bind(thought.createdAt.timeIntervalSince1970, to: 6, in: g)
+                    try bind(post.parentId!.uuidString, to: 7, in: g); try stepDone(g)
+                }
+                let mapping = try prepare("INSERT INTO cloud_workspace_posts(thought_id,thread_id,sequence,record_json) VALUES(?,?,?,?)")
+                defer { sqlite3_finalize(mapping) }
+                for (offset, value) in [post.id.uuidString, post.threadId.uuidString, post.sequence, record].enumerated() {
+                    try bind(value, to: Int32(offset + 1), in: mapping)
+                }
+                try stepDone(mapping); inserted = true
+            }
+            if inserted { createRollingBackupIfPossible() }
+            return inserted
+        }
+    }
+
+    public func saveGeneratedThought(_ thought: Thought, authorPersonaID: UUID, generation: AIPostGeneration) throws {
+        try lock.withLock {
+            try transaction {
+                try insertGeneratedThought(thought, authorPersonaID: authorPersonaID, generation: generation)
+            }
+            createRollingBackupIfPossible()
+        }
+    }
+
+    public func saveGeneratedNews(_ thought: Thought, authorPersonaID: UUID, generation: AIPostGeneration, source: URL) throws -> Bool {
+        guard let sourceKey = NewsSourceIdentity.key(source) else { throw SQLiteThoughtRepositoryError.invalidRecord }
+        return try lock.withLock {
+            var inserted = false
+            try transaction {
+                guard let day = Calendar.current.dateInterval(of: .day, for: thought.createdAt),
+                      try countPublishedNews(for: authorPersonaID, during: day) < AutomaticNewsPostState.dailyLimit else { return }
+                inserted = try insertNewsSource(personaID: authorPersonaID, key: sourceKey, source: source, date: thought.createdAt)
+                if inserted {
+                    try insertGeneratedThought(thought, authorPersonaID: authorPersonaID, generation: generation)
+                }
+            }
+            if inserted { createRollingBackupIfPossible() }
+            return inserted
+        }
+    }
+
+    public func recentNewsSources(for personaID: UUID, limit: Int) throws -> [URL] {
+        guard limit > 0 else { return [] }
+        return try lock.withLock {
+            let statement = try prepare("SELECT source_url FROM automatic_news_sources WHERE persona_id = ? ORDER BY published_at DESC, source_key DESC LIMIT ?")
+            defer { sqlite3_finalize(statement) }
+            try bind(personaID.uuidString, to: 1, in: statement)
+            try bind(Int64(limit), to: 2, in: statement)
+            var urls: [URL] = []
+            while true {
+                switch sqlite3_step(statement) {
+                case SQLITE_ROW:
+                    if let value = sqlite3_column_text(statement, 0), let url = URL(string: String(cString: value)) { urls.append(url) }
+                case SQLITE_DONE: return urls
+                default: throw lastError()
+                }
+            }
+        }
+    }
+
+    public func publishedNewsCount(for personaID: UUID, during interval: DateInterval) throws -> Int {
+        try lock.withLock { try countPublishedNews(for: personaID, during: interval) }
+    }
+
+    private func countPublishedNews(for personaID: UUID, during interval: DateInterval) throws -> Int {
+        let statement = try prepare("SELECT COUNT(*) FROM automatic_news_sources WHERE persona_id = ? AND published_at >= ? AND published_at < ?")
+        defer { sqlite3_finalize(statement) }
+        try bind(personaID.uuidString, to: 1, in: statement)
+        try bind(interval.start.timeIntervalSince1970, to: 2, in: statement)
+        try bind(interval.end.timeIntervalSince1970, to: 3, in: statement)
+        guard sqlite3_step(statement) == SQLITE_ROW else { throw lastError() }
+        return Int(sqlite3_column_int64(statement, 0))
+    }
+
+    private func insertNewsSource(personaID: UUID, key: String, source: URL, date: Date) throws -> Bool {
+        let statement = try prepare("INSERT INTO automatic_news_sources VALUES (?, ?, ?, ?) ON CONFLICT(persona_id, source_key) DO NOTHING")
+        defer { sqlite3_finalize(statement) }
+        try bind(personaID.uuidString, to: 1, in: statement)
+        try bind(key, to: 2, in: statement)
+        try bind(source.absoluteString, to: 3, in: statement)
+        try bind(date.timeIntervalSince1970, to: 4, in: statement)
+        try stepDone(statement)
+        return sqlite3_changes(database) > 0
+    }
+
+    private func insertGeneratedThought(_ thought: Thought, authorPersonaID: UUID, generation: AIPostGeneration, allowInactive: Bool = false, allowCloudReply: Bool = false) throws {
+        let author = try queryPersona(id: authorPersonaID)
+        guard author.kind == .ai, (allowInactive || author.deletedAt == nil),
+              generation.thoughtID == thought.id, generation.personaID == authorPersonaID,
+              (generation.kind == .standalone && generation.replyTargetThoughtID == nil) ||
+              (allowCloudReply && generation.kind == .reply && generation.replyTargetThoughtID != nil) else { throw SQLiteThoughtRepositoryError.invalidRecord }
+        try executeThoughtInsert(thought, conflictClause: ""); try executeThoughtAuthorInsert(thoughtID: thought.id, personaID: authorPersonaID)
+        try attachAutomaticTags(to: thought)
+        let statement = try prepare("INSERT INTO ai_post_generations (thought_id, persona_id, user_request, provider, model, prompt_version, generated_at, generation_kind, reply_target_thought_id, sources_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        defer { sqlite3_finalize(statement) }
+        try bind(generation.thoughtID.uuidString, to: 1, in: statement); try bind(generation.personaID.uuidString, to: 2, in: statement); try bind(generation.userRequest, to: 3, in: statement); try bind(generation.provider, to: 4, in: statement); try bind(generation.model, to: 5, in: statement); try bind(Int32(generation.promptVersion), to: 6, in: statement); try bind(generation.generatedAt.timeIntervalSince1970, to: 7, in: statement)
+        let encoder = JSONEncoder()
+        let sources = String(decoding: try encoder.encode(generation.sources), as: UTF8.self)
+        try bind(generation.kind.rawValue, to: 8, in: statement)
+        try bindOptional(generation.replyTargetThoughtID?.uuidString, to: 9, in: statement)
+        try bind(sources, to: 10, in: statement)
+        guard sqlite3_step(statement) == SQLITE_DONE else { throw lastError() }
     }
 
     public func saveUsage(_ record: AIAPIUsageRecord) throws {
@@ -338,7 +872,12 @@ public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRe
         }
     }
 
-    public func saveKnowledgeDraft(_ draft: KnowledgeDraft) throws { try lock.withLock { try saveKnowledgeDraftUnlocked(draft) } }
+    public func saveKnowledgeDraft(_ draft: KnowledgeDraft) throws {
+        try lock.withLock {
+            try transaction { try saveKnowledgeDraftUnlocked(draft) }
+            createRollingBackupIfPossible()
+        }
+    }
     private func saveKnowledgeDraftUnlocked(_ draft: KnowledgeDraft) throws {
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
         let tags = String(data: try encoder.encode(draft.tags), encoding: .utf8)!, related = String(data: try encoder.encode(draft.relatedDocuments), encoding: .utf8)!, provenance = String(data: try encoder.encode(draft.provenance), encoding: .utf8)!
@@ -395,11 +934,16 @@ public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRe
                       target.deletedAt == nil else { throw SQLiteThoughtRepositoryError.invalidRecord }
                 try executeThoughtInsert(thought, conflictClause: "")
                 try executeThoughtAuthorInsert(thoughtID: thought.id, personaID: authorPersonaID)
+                try attachAutomaticTags(to: thought)
                 let relation = ThoughtRelation(id: relationID, sourceThoughtID: thought.id, targetThoughtID: targetThoughtID, type: .repliesTo, createdAt: thought.createdAt)
                 try validate(relation); try executeRelationInsert(relation)
-                let statement = try prepare("INSERT INTO ai_post_generations (thought_id, persona_id, user_request, provider, model, prompt_version, generated_at, generation_kind, reply_target_thought_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'reply', ?)")
+                let statement = try prepare("INSERT INTO ai_post_generations (thought_id, persona_id, user_request, provider, model, prompt_version, generated_at, generation_kind, reply_target_thought_id, sources_json) VALUES (?, ?, ?, ?, ?, ?, ?, 'reply', ?, ?)")
                 defer { sqlite3_finalize(statement) }
                 try bind(thought.id.uuidString, to: 1, in: statement); try bind(authorPersonaID.uuidString, to: 2, in: statement); try bind(generation.userRequest, to: 3, in: statement); try bind(generation.provider, to: 4, in: statement); try bind(generation.model, to: 5, in: statement); try bind(Int32(generation.promptVersion), to: 6, in: statement); try bind(generation.generatedAt.timeIntervalSince1970, to: 7, in: statement); try bind(targetThoughtID.uuidString, to: 8, in: statement)
+                if !generation.sources.isEmpty {
+                    let json = String(decoding: try JSONEncoder().encode(generation.sources), as: UTF8.self)
+                    try bind(json, to: 9, in: statement)
+                }
                 guard sqlite3_step(statement) == SQLITE_DONE else { throw lastError() }
             }
             createRollingBackupIfPossible()
@@ -419,16 +963,54 @@ public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRe
         }
     }
     public func fetchAIPostGeneration(for thoughtID: UUID) throws -> AIPostGeneration? { try lock.withLock {
-        let statement = try prepare("SELECT thought_id, persona_id, user_request, provider, model, prompt_version, generated_at, generation_kind, reply_target_thought_id FROM ai_post_generations WHERE thought_id = ? LIMIT 1")
+        let statement = try prepare("SELECT thought_id, persona_id, user_request, provider, model, prompt_version, generated_at, generation_kind, reply_target_thought_id, sources_json FROM ai_post_generations WHERE thought_id = ? LIMIT 1")
         defer { sqlite3_finalize(statement) }; try bind(thoughtID.uuidString, to: 1, in: statement); guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
         guard let tid = sqlite3_column_text(statement, 0), let pid = sqlite3_column_text(statement, 1), let req = sqlite3_column_text(statement, 2), let provider = sqlite3_column_text(statement, 3), let model = sqlite3_column_text(statement, 4), let kindText = sqlite3_column_text(statement, 7), let t = UUID(uuidString: String(cString: tid)), let p = UUID(uuidString: String(cString: pid)), let kind = AIPostGeneration.Kind(rawValue: String(cString: kindText)) else { throw SQLiteThoughtRepositoryError.invalidRecord }
         let replyID = sqlite3_column_text(statement, 8).flatMap { UUID(uuidString: String(cString: $0)) }
-        return AIPostGeneration(thoughtID: t, personaID: p, userRequest: String(cString: req), provider: String(cString: provider), model: String(cString: model), promptVersion: Int(sqlite3_column_int(statement, 5)), generatedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 6)), kind: kind, replyTargetThoughtID: replyID)
+        let sources = try sqlite3_column_text(statement, 9).map {
+            try JSONDecoder().decode([ExternalBrainRetrievedChunk].self, from: Data(String(cString: $0).utf8))
+        } ?? []
+        return AIPostGeneration(thoughtID: t, personaID: p, userRequest: String(cString: req), provider: String(cString: provider), model: String(cString: model), promptVersion: Int(sqlite3_column_int(statement, 5)), generatedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 6)), kind: kind, replyTargetThoughtID: replyID, sources: sources)
     } }
     public func fetchActiveAIReplyPersona(id: UUID) throws -> Persona? { try lock.withLock { let persona = try? queryPersona(id: id); guard persona?.kind == .ai, persona?.deletedAt == nil else { return nil }; return persona } }
     public func fetchRecentAIStatements(personaID: UUID, limit: Int) throws -> [Thought] { try lock.withLock {
         guard limit > 0 else { return [] }
         return try query("SELECT t.id, t.body, t.created_at, t.updated_at, t.deleted_at FROM thoughts t JOIN thought_authors a ON a.thought_id = t.id WHERE a.persona_id = ? AND t.deleted_at IS NULL ORDER BY t.created_at DESC, t.id DESC LIMIT ?", bind: { statement in try self.bind(personaID.uuidString, to: 1, in: statement); try self.bind(Int32(limit), to: 2, in: statement) })
+    } }
+
+    public func fetchPastExchanges(personaID: UUID, before: Date) throws -> [PersonaPastExchange] { try lock.withLock {
+        // この人物が本人へ直接返した会話だけを一括取得する。
+        let statement = try prepare("""
+            SELECT q.id, q.body, q.created_at, q.updated_at, t.id, t.body, t.created_at, t.updated_at
+            FROM thoughts t JOIN thought_authors a ON a.thought_id = t.id
+            JOIN thought_relations r ON r.source_thought_id = t.id AND r.relation_type = 'repliesTo'
+            JOIN thoughts q ON q.id = r.target_thought_id
+            JOIN thought_authors qa ON qa.thought_id = q.id
+            JOIN personas p ON p.id = qa.persona_id
+            WHERE a.persona_id = ? AND t.deleted_at IS NULL AND q.deleted_at IS NULL
+              AND p.kind = 'human' AND qa.persona_id = ? AND t.created_at < ?
+            ORDER BY t.created_at DESC, t.id DESC LIMIT 120
+            """)
+        defer { sqlite3_finalize(statement) }
+        try bind(personaID.uuidString, to: 1, in: statement)
+        try bind(Persona.defaultHumanID.uuidString, to: 2, in: statement)
+        try bind(before.timeIntervalSince1970, to: 3, in: statement)
+        var result: [PersonaPastExchange] = []
+        while true {
+            let step = sqlite3_step(statement)
+            if step == SQLITE_DONE { break }
+            guard step == SQLITE_ROW else { throw SQLiteThoughtRepositoryError.invalidRecord }
+            func thought(offset: Int32) throws -> Thought {
+                guard let rawID = sqlite3_column_text(statement, offset),
+                      let id = UUID(uuidString: String(cString: rawID)),
+                      let body = sqlite3_column_text(statement, offset + 1) else { throw SQLiteThoughtRepositoryError.invalidRecord }
+                return Thought(id: id, body: String(cString: body),
+                    createdAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, offset + 2)),
+                    updatedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, offset + 3)))
+            }
+            result.append(try PersonaPastExchange(question: thought(offset: 0), reply: thought(offset: 4)))
+        }
+        return result
     } }
 
     public func loadAIReplyContext(targetThoughtID: UUID, maximumEntries: Int) throws -> AIReplyContext { try lock.withLock {
@@ -510,6 +1092,26 @@ public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRe
         }
     }
 
+    public func fetchByIDs(_ ids: [UUID]) throws -> [UUID: Thought] {
+        let uniqueIDs = Array(Set(ids))
+        guard !uniqueIDs.isEmpty else { return [:] }
+        return try lock.withLock {
+            var result: [UUID: Thought] = [:]
+            // Stay below SQLite's legacy 999-variable limit even for long timelines.
+            for offset in stride(from: 0, to: uniqueIDs.count, by: 500) {
+                let batch = Array(uniqueIDs[offset..<min(offset + 500, uniqueIDs.count)])
+                let placeholders = Array(repeating: "?", count: batch.count).joined(separator: ",")
+                let values = try query("SELECT id, body, created_at, updated_at, deleted_at FROM thoughts WHERE id IN (\(placeholders))", bind: { statement in
+                    for (index, id) in batch.enumerated() {
+                        try self.bind(id.uuidString, to: Int32(index + 1), in: statement)
+                    }
+                })
+                for thought in values { result[thought.id] = thought }
+            }
+            return result
+        }
+    }
+
     public func fetchByID(_ id: UUID) throws -> Thought? {
         try lock.withLock {
             let values = try query("""
@@ -578,6 +1180,11 @@ public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRe
     }
 
     public func search(query: String) throws -> [Thought] {
+        try search(query: query, limit: Int.max, before: nil)
+    }
+
+    public func search(query: String, limit: Int, before cursor: Thought?) throws -> [Thought] {
+        guard limit > 0 else { return [] }
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return [] }
         let escaped = query
@@ -589,9 +1196,16 @@ public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRe
                 SELECT id, body, created_at, updated_at, deleted_at
                 FROM thoughts
                 WHERE deleted_at IS NULL AND body LIKE ? ESCAPE '\\' COLLATE NOCASE
+                \(cursor == nil ? "" : "AND (created_at, id) < (?, ?)")
                 ORDER BY created_at DESC, id DESC
+                LIMIT ?
                 """, bind: { statement in
                     try self.bind("%\(escaped)%", to: 1, in: statement)
+                    if let cursor {
+                        try self.bind(cursor.createdAt.timeIntervalSince1970, to: 2, in: statement)
+                        try self.bind(cursor.id.uuidString, to: 3, in: statement)
+                    }
+                    try self.bind(Int64(limit), to: cursor == nil ? 2 : 4, in: statement)
                 })
         }
     }
@@ -629,6 +1243,63 @@ public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRe
         }
     }
 
+    /// 過去のAI発言への一度限りの補完。完了記録も同じDBに保持する。
+    @discardableResult
+    public func backfillHistoricalAITagsIfNeeded() throws -> Int {
+        try lock.withLock {
+            try execute("CREATE TABLE IF NOT EXISTS local_maintenance(key TEXT PRIMARY KEY NOT NULL, completed_at REAL NOT NULL, affected_count INTEGER NOT NULL)")
+            let check = try prepare("SELECT 1 FROM local_maintenance WHERE key = 'historical-ai-tags-v1'")
+            defer { sqlite3_finalize(check) }
+            let status = sqlite3_step(check)
+            if status == SQLITE_ROW { return 0 }
+            guard status == SQLITE_DONE else { throw lastError() }
+            let snapshot = databaseURL.appendingPathExtension("before-historical-ai-tags-v1")
+            if !fileManager.fileExists(atPath: snapshot.path), let database {
+                try Self.createSnapshot(from: database, at: snapshot, fileManager: fileManager)
+            }
+            var changed = 0
+            try transaction {
+                let thoughts = try query("SELECT t.id, t.body, t.created_at, t.updated_at, t.deleted_at FROM thoughts t JOIN thought_authors a ON a.thought_id = t.id JOIN personas p ON p.id = a.persona_id WHERE p.kind = 'ai' AND t.deleted_at IS NULL ORDER BY t.created_at, t.id")
+                for thought in thoughts {
+                    let before = try queryTags("SELECT t.id, t.name, t.normalized_name, t.created_at FROM tags t JOIN thought_tags tt ON tt.tag_id = t.id WHERE tt.thought_id = ?", bind: { try self.bind(thought.id.uuidString, to: 1, in: $0) })
+                    try attachAutomaticTags(to: thought)
+                    let after = try queryTags("SELECT t.id, t.name, t.normalized_name, t.created_at FROM tags t JOIN thought_tags tt ON tt.tag_id = t.id WHERE tt.thought_id = ?", bind: { try self.bind(thought.id.uuidString, to: 1, in: $0) })
+                    if after.count > before.count { changed += 1 }
+                }
+                let finish = try prepare("INSERT INTO local_maintenance(key, completed_at, affected_count) VALUES ('historical-ai-tags-v1', ?, ?)")
+                defer { sqlite3_finalize(finish) }
+                try bind(Date().timeIntervalSince1970, to: 1, in: finish)
+                try bind(Int64(changed), to: 2, in: finish)
+                try stepDone(finish)
+            }
+            createRollingBackupIfPossible()
+            return changed
+        }
+    }
+
+    private func attachAutomaticTags(to thought: Thought) throws {
+        var current = try queryTags("SELECT t.id, t.name, t.normalized_name, t.created_at FROM tags t JOIN thought_tags tt ON tt.tag_id = t.id WHERE tt.thought_id = ?", bind: { try self.bind(thought.id.uuidString, to: 1, in: $0) }).map(\.normalizedName)
+        for name in ThoughtTagPolicy.automaticNames(for: thought.body) {
+            guard !current.contains(ThoughtTag.normalize(name)), current.count < ThoughtTagPolicy.maximumCount else { continue }
+            let candidate = ThoughtTag(name: name, createdAt: thought.createdAt)
+            let insert = try prepare("INSERT OR IGNORE INTO tags(id, name, normalized_name, created_at) VALUES (?, ?, ?, ?)")
+            defer { sqlite3_finalize(insert) }
+            try bind(candidate.id.uuidString, to: 1, in: insert)
+            try bind(name, to: 2, in: insert)
+            try bind(candidate.normalizedName, to: 3, in: insert)
+            try bind(thought.createdAt.timeIntervalSince1970, to: 4, in: insert)
+            try stepDone(insert)
+            guard let tag = try queryTag(normalizedName: candidate.normalizedName) else { throw SQLiteThoughtRepositoryError.invalidRecord }
+            let link = try prepare("INSERT OR IGNORE INTO thought_tags(thought_id, tag_id, created_at) VALUES (?, ?, ?)")
+            defer { sqlite3_finalize(link) }
+            try bind(thought.id.uuidString, to: 1, in: link)
+            try bind(tag.id.uuidString, to: 2, in: link)
+            try bind(thought.createdAt.timeIntervalSince1970, to: 3, in: link)
+            try stepDone(link)
+            current.append(candidate.normalizedName)
+        }
+    }
+
     public func addTag(named name: String, to thoughtID: UUID, at date: Date) throws -> ThoughtTagAssignment {
         guard let displayName = ThoughtTag.displayName(from: name) else { return .invalidName }
         let normalizedName = ThoughtTag.normalize(displayName)
@@ -638,6 +1309,9 @@ public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRe
                 guard try queryByID(thoughtID)?.deletedAt == nil else {
                     throw SQLiteThoughtRepositoryError.database("active Thought not found")
                 }
+                let current = try queryTags("SELECT t.id, t.name, t.normalized_name, t.created_at FROM tags t JOIN thought_tags tt ON tt.tag_id = t.id WHERE tt.thought_id = ?", bind: { try self.bind(thoughtID.uuidString, to: 1, in: $0) })
+                if let existing = current.first(where: { $0.normalizedName == normalizedName }) { assignment = .alreadyAttached(existing); return }
+                guard current.count < ThoughtTagPolicy.maximumCount else { assignment = .limitReached; return }
                 let candidate = ThoughtTag(name: displayName, normalizedName: normalizedName, createdAt: date)
                 let tagInsert = try prepare("INSERT OR IGNORE INTO tags(id, name, normalized_name, created_at) VALUES (?, ?, ?, ?)")
                 defer { sqlite3_finalize(tagInsert) }
@@ -676,6 +1350,45 @@ public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRe
             }
             if removed { createRollingBackupIfPossible() }
             return removed
+        }
+    }
+
+    public func fetchTags(for thoughtIDs: [UUID]) throws -> [UUID: [ThoughtTag]] {
+        let ids = Array(Set(thoughtIDs))
+        guard !ids.isEmpty else { return [:] }
+        return try lock.withLock {
+            // Include empty entries so removed tags clear previously displayed values.
+            var output = Dictionary(uniqueKeysWithValues: ids.map { ($0, [ThoughtTag]()) })
+            for offset in stride(from: 0, to: ids.count, by: 500) {
+                let batch = Array(ids[offset..<min(offset + 500, ids.count)])
+                let placeholders = Array(repeating: "?", count: batch.count).joined(separator: ",")
+                let statement = try prepare("""
+                    SELECT thought_tags.thought_id, tags.id, tags.name, tags.normalized_name, tags.created_at
+                    FROM thought_tags JOIN tags ON tags.id = thought_tags.tag_id
+                    JOIN thoughts ON thoughts.id = thought_tags.thought_id
+                    WHERE thoughts.id IN (\(placeholders)) AND thoughts.deleted_at IS NULL
+                    ORDER BY tags.normalized_name ASC, tags.id ASC
+                    """)
+                defer { sqlite3_finalize(statement) }
+                for (index, id) in batch.enumerated() { try bind(id.uuidString, to: Int32(index + 1), in: statement) }
+                var result = sqlite3_step(statement)
+                while result == SQLITE_ROW {
+                    guard let thoughtText = sqlite3_column_text(statement, 0),
+                          let idText = sqlite3_column_text(statement, 1),
+                          let nameText = sqlite3_column_text(statement, 2),
+                          let normalizedText = sqlite3_column_text(statement, 3),
+                          let thoughtID = UUID(uuidString: String(cString: thoughtText)),
+                          let tagID = UUID(uuidString: String(cString: idText)) else {
+                        throw SQLiteThoughtRepositoryError.invalidRecord
+                    }
+                    output[thoughtID, default: []].append(ThoughtTag(id: tagID, name: String(cString: nameText),
+                        normalizedName: String(cString: normalizedText),
+                        createdAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 4))))
+                    result = sqlite3_step(statement)
+                }
+                guard result == SQLITE_DONE else { throw lastError() }
+            }
+            return output
         }
     }
 
@@ -1214,31 +1927,81 @@ public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRe
         return Int(sqlite3_column_int64(statement, 0))
     }
 
-    /// Keeps two SQLite-native snapshots beside the canonical database. Backup
-    /// errors are logged but never turn an already successful post/delete into a
-    /// user-visible failure.
+    /// Marks committed changes for a fixed five-second backup window. Call with lock held.
+    /// Further saves do not move the deadline. The canonical SQLite commit is unchanged.
     private func createRollingBackupIfPossible() {
-        guard let database else { return }
+        guard hasUnbackedChangesLocked else { return }
+        rollingBackupDirty = true
+        guard !initializing else { return }
+        scheduleRollingBackupLocked()
+    }
+
+    private func scheduleRollingBackupLocked() {
+        guard rollingBackupRequest == nil else { return }
+        let request = UUID()
+        rollingBackupRequest = request
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.rollingBackupDelay) { [weak self] in
+            guard let self else { return }
+            self.lock.withLock {
+                guard self.rollingBackupRequest == request else { return }
+                self.rollingBackupRequest = nil
+                guard self.rollingBackupDirty else { return }
+                do { try self.writeRollingBackupLocked() }
+                catch {
+                    NSLog("Thought database backup failed: %@", String(describing: error))
+                    self.scheduleRollingBackupLocked()
+                }
+            }
+        }
+    }
+
+    /// Flushes pending committed changes. Call off the main thread at lifecycle/sync boundaries.
+    /// Failure preserves dirty state and existing snapshots; it does not undo saved data.
+    public func flushRollingBackup() throws {
+        try lock.withLock {
+            guard hasUnbackedChangesLocked else { return }
+            rollingBackupDirty = true
+            do { try writeRollingBackupLocked() }
+            catch {
+                scheduleRollingBackupLocked()
+                throw error
+            }
+            // Invalidate the old scheduled closure without retaining or cancelling the repository.
+            rollingBackupRequest = nil
+        }
+    }
+
+    private var hasUnbackedChangesLocked: Bool {
+        guard let database else { return false }
+        return rollingBackupDirty || lastBackedUpChangeCount != sqlite3_total_changes(database)
+    }
+
+    private func writeRollingBackupLocked() throws {
+        guard let database else { throw SQLiteThoughtRepositoryError.open("database is closed") }
         let olderURL = databaseURL.appendingPathExtension("backup.2")
         let latestURL = databaseURL.appendingPathExtension("backup.1")
         let temporaryURL = databaseURL.appendingPathExtension("backup.tmp")
-        try? fileManager.removeItem(at: temporaryURL)
-
-        do { try Self.createSnapshot(from: database, at: temporaryURL, fileManager: fileManager) }
-        catch {
-            NSLog("Thought database backup failed: %@", String(describing: error))
-            return
-        }
-
-        do {
-            try? fileManager.removeItem(at: olderURL)
-            if fileManager.fileExists(atPath: latestURL.path) {
-                try fileManager.moveItem(at: latestURL, to: olderURL)
-            }
-            try fileManager.moveItem(at: temporaryURL, to: latestURL)
-        } catch {
+        let olderTemporaryURL = databaseURL.appendingPathExtension("backup.older.tmp")
+        defer {
             try? fileManager.removeItem(at: temporaryURL)
-            NSLog("Thought database backup rotation failed: %@", String(describing: error))
+            try? fileManager.removeItem(at: olderTemporaryURL)
+        }
+        // Never rotate/delete the latest valid generation before the new snapshot is complete.
+        try Self.createSnapshot(from: database, at: temporaryURL, fileManager: fileManager)
+        if fileManager.fileExists(atPath: latestURL.path) {
+            try? fileManager.removeItem(at: olderTemporaryURL)
+            try fileManager.copyItem(at: latestURL, to: olderTemporaryURL)
+            try Self.replaceBackupFile(olderTemporaryURL, at: olderURL)
+        }
+        try Self.replaceBackupFile(temporaryURL, at: latestURL)
+        rollingBackupDirty = false
+        lastBackedUpChangeCount = sqlite3_total_changes(database)
+    }
+
+    private static func replaceBackupFile(_ source: URL, at destination: URL) throws {
+        // Same-directory rename atomically replaces an existing generation on Darwin/Linux.
+        guard rename(source.path, destination.path) == 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
         }
     }
 
@@ -1619,6 +2382,211 @@ public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRe
                 try execute("PRAGMA user_version = 22")
             }
         }
+        if version < 23 {
+            try transaction {
+                try addColumnIfMissing(table: "ai_post_generations", column: "sources_json", definition: "TEXT NULL")
+                try execute("PRAGMA user_version = 23")
+            }
+        }
+        if version < 24 {
+            try transaction {
+                try addColumnIfMissing(table: "ai_persona_configurations", column: "character_parameters_json", definition: "TEXT NULL")
+                try execute("PRAGMA user_version = 24")
+            }
+        }
+        if version < 25 {
+            try transaction {
+                try execute("""
+                    CREATE TABLE IF NOT EXISTS thought_photos (
+                        thought_id TEXT PRIMARY KEY NOT NULL REFERENCES thoughts(id) ON DELETE CASCADE,
+                        jpeg BLOB NOT NULL
+                    )
+                    """)
+                try execute("PRAGMA user_version = 25")
+            }
+        }
+        if version < 26 {
+            try transaction {
+                try execute("""
+                    CREATE TABLE IF NOT EXISTS automatic_news_sources (
+                        persona_id TEXT NOT NULL REFERENCES personas(id),
+                        source_key TEXT NOT NULL,
+                        source_url TEXT NOT NULL,
+                        published_at REAL NOT NULL,
+                        PRIMARY KEY (persona_id, source_key)
+                    )
+                    """)
+                try execute("CREATE INDEX IF NOT EXISTS automatic_news_sources_recent ON automatic_news_sources(persona_id, published_at DESC, source_key DESC)")
+                try migrateNewsSources()
+                try execute("PRAGMA user_version = 26")
+            }
+        }
+        if version < 27 {
+            try transaction {
+                try addColumnIfMissing(table: "ai_persona_configurations", column: "skills_json", definition: "TEXT NULL")
+                try execute("PRAGMA user_version = 27")
+            }
+        }
+        if version < 28 {
+            try transaction {
+                try execute("CREATE TABLE IF NOT EXISTS thought_bookmarks(thought_id TEXT PRIMARY KEY NOT NULL REFERENCES thoughts(id), saved_at REAL NOT NULL)")
+                try execute("CREATE TABLE IF NOT EXISTS ai_letters(id TEXT PRIMARY KEY NOT NULL, persona_id TEXT NOT NULL REFERENCES personas(id), sender_name TEXT NOT NULL, body TEXT NOT NULL, created_at REAL NOT NULL, read_at REAL NULL, source_key TEXT NOT NULL UNIQUE, source_url TEXT NULL, match_reason TEXT NOT NULL, thought_ids_json TEXT NOT NULL)")
+                try execute("CREATE TABLE IF NOT EXISTS ai_interest_summaries(id TEXT PRIMARY KEY NOT NULL, window_start REAL NOT NULL, created_at REAL NOT NULL, body TEXT NOT NULL, thought_ids_json TEXT NOT NULL)")
+                try execute("CREATE TABLE IF NOT EXISTS ai_letter_attempts(day TEXT PRIMARY KEY NOT NULL, attempted_at REAL NOT NULL)")
+                try execute("PRAGMA user_version = 28")
+            }
+        }
+        if version < 29 {
+            try transaction {
+                try execute("CREATE TABLE IF NOT EXISTS thought_views(thought_id TEXT NOT NULL REFERENCES thoughts(id), kind TEXT NOT NULL CHECK(kind IN ('human','aiReference','learning')), operation_id TEXT NOT NULL, PRIMARY KEY(thought_id, kind, operation_id))")
+                try execute("CREATE TABLE IF NOT EXISTS thought_cloud_views(thought_id TEXT PRIMARY KEY NOT NULL REFERENCES thoughts(id), ai_reference INTEGER NOT NULL CHECK(ai_reference >= 0))")
+                try execute("PRAGMA user_version = 29")
+            }
+        }
+        if version < 30 {
+            try transaction {
+                try execute("CREATE TABLE IF NOT EXISTS thought_additional_photos(thought_id TEXT NOT NULL REFERENCES thoughts(id), position INTEGER NOT NULL CHECK(position BETWEEN 1 AND 3), jpeg BLOB NOT NULL, PRIMARY KEY(thought_id,position))")
+                try execute("PRAGMA user_version = 30")
+            }
+        }
+        if version < 31 {
+            try transaction {
+                try execute("CREATE TABLE cloud_workspace_posts(thought_id TEXT PRIMARY KEY NOT NULL REFERENCES thoughts(id), thread_id TEXT NOT NULL, sequence TEXT NOT NULL UNIQUE, record_json TEXT NOT NULL)")
+                try execute("PRAGMA user_version = 31")
+            }
+        }
+        if version < 32 {
+            try transaction {
+                try execute("CREATE TABLE cloud_persona_sync(scope TEXT NOT NULL, persona_id TEXT NOT NULL REFERENCES personas(id), revision INTEGER NOT NULL CHECK(revision > 0), icon_sha TEXT NULL, sync_token TEXT NULL, preferences_json TEXT NOT NULL, PRIMARY KEY(scope,persona_id))")
+                try execute("PRAGMA user_version = 32")
+            }
+        }
+    }
+
+    /// 既存の1枚目はthought_photosに保持し、2〜4枚目だけ追加表へ保存する。
+    public func attachGeneratedThoughtPhotos(_ photos: [Data], id: UUID) throws {
+        guard (1...4).contains(photos.count) else { throw SQLiteThoughtRepositoryError.invalidRecord }
+        try lock.withLock {
+            try transaction {
+                try attachGeneratedThoughtPhotoUnlocked(photos[0], id: id)
+                for (offset, data) in photos.dropFirst().enumerated() {
+                    try insertAdditionalPhoto(data, id: id, position: offset + 1)
+                }
+            }
+            createRollingBackupIfPossible()
+        }
+    }
+    private func insertAdditionalPhoto(_ jpeg: Data, id: UUID, position: Int) throws {
+        guard jpeg.count <= Self.maximumThoughtPhotoBytes, jpeg.starts(with: [0xFF, 0xD8, 0xFF]) else { throw SQLiteThoughtRepositoryError.invalidRecord }
+        let statement = try prepare("INSERT INTO thought_additional_photos(thought_id,position,jpeg) VALUES(?,?,?)")
+        defer { sqlite3_finalize(statement) }
+        try bind(id.uuidString,to:1,in:statement); try bind(Int32(position),to:2,in:statement); try bindOptional(jpeg,to:3,in:statement)
+        try stepDone(statement)
+    }
+    public func fetchThoughtPhotos(id: UUID) throws -> [ThoughtPhotoAttachment] {
+        try lock.withLock {
+            let statement = try prepare("""
+                SELECT media.jpeg, COALESCE(p.kind, 'human') FROM (
+                    SELECT thought_id, 0 AS position, jpeg FROM thought_photos
+                    UNION ALL SELECT thought_id, position, jpeg FROM thought_additional_photos
+                ) media JOIN thoughts t ON t.id = media.thought_id
+                LEFT JOIN thought_authors a ON a.thought_id = t.id LEFT JOIN personas p ON p.id = a.persona_id
+                WHERE t.id = ? AND t.deleted_at IS NULL ORDER BY media.position
+                """)
+            defer { sqlite3_finalize(statement) }
+            try bind(id.uuidString,to:1,in:statement)
+            var values: [ThoughtPhotoAttachment] = []
+            var result = sqlite3_step(statement)
+            while result == SQLITE_ROW {
+                guard let bytes = sqlite3_column_blob(statement, 0) else { throw SQLiteThoughtRepositoryError.invalidRecord }
+                values.append(.init(jpeg: Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, 0))), isGenerated: String(cString: sqlite3_column_text(statement, 1)) == "ai"))
+                result = sqlite3_step(statement)
+            }
+            guard result == SQLITE_DONE else { throw lastError() }
+            return values
+        }
+    }
+
+    public func recordThoughtViews(ids: [UUID], kind: ThoughtViewKind, operationID: UUID) throws {
+        try lock.withLock {
+            try transaction {
+                for id in Set(ids) {
+                    let statement = try prepare("INSERT OR IGNORE INTO thought_views(thought_id, kind, operation_id) SELECT id, ?, ? FROM thoughts WHERE id = ? AND deleted_at IS NULL")
+                    defer { sqlite3_finalize(statement) }
+                    try bind(kind.rawValue, to: 1, in: statement)
+                    try bind(operationID.uuidString, to: 2, in: statement)
+                    try bind(id.uuidString, to: 3, in: statement)
+                    try stepDone(statement)
+                }
+            }
+        }
+    }
+
+    public func thoughtViewCounts(id: UUID) throws -> ThoughtViewCounts {
+        try lock.withLock {
+            let statement = try prepare("SELECT kind, COUNT(*) FROM thought_views WHERE thought_id = ? GROUP BY kind")
+            defer { sqlite3_finalize(statement) }
+            try bind(id.uuidString, to: 1, in: statement)
+            var counts = ThoughtViewCounts()
+            var result = sqlite3_step(statement)
+            while result == SQLITE_ROW {
+                let count = Int(sqlite3_column_int64(statement, 1))
+                switch String(cString: sqlite3_column_text(statement, 0)) {
+                case "human": counts.human = count
+                case "aiReference": counts.aiReference = count
+                case "learning": counts.learning = count
+                default: break
+                }
+                result = sqlite3_step(statement)
+            }
+            guard result == SQLITE_DONE else { throw lastError() }
+            let cloud = try prepare("SELECT ai_reference FROM thought_cloud_views WHERE thought_id = ?")
+            defer { sqlite3_finalize(cloud) }
+            try bind(id.uuidString, to: 1, in: cloud)
+            let cloudResult = sqlite3_step(cloud)
+            if cloudResult == SQLITE_ROW { counts.aiReference += Int(sqlite3_column_int64(cloud, 0)) }
+            else if cloudResult != SQLITE_DONE { throw lastError() }
+            return counts
+        }
+    }
+
+    /// クラウドの累計値を保持する。再同期で加算せず、古い応答でも減らさない。
+    public func mergeCloudThoughtViews(id: UUID, aiReference: Int) throws {
+        guard aiReference >= 0 else { throw SQLiteThoughtRepositoryError.invalidRecord }
+        try lock.withLock {
+            let statement = try prepare("INSERT INTO thought_cloud_views(thought_id, ai_reference) SELECT id, ? FROM thoughts WHERE id = ? ON CONFLICT(thought_id) DO UPDATE SET ai_reference = MAX(ai_reference, excluded.ai_reference)")
+            defer { sqlite3_finalize(statement) }
+            try bind(Double(aiReference), to: 1, in: statement)
+            try bind(id.uuidString, to: 2, in: statement)
+            try stepDone(statement)
+        }
+    }
+
+    private func migrateNewsSources() throws {
+        let statement = try prepare("""
+            SELECT g.persona_id, t.body, t.created_at
+            FROM ai_post_generations g JOIN thoughts t ON t.id = g.thought_id
+            WHERE g.generation_kind = 'standalone' AND g.user_request LIKE 'Web検索で、以下の関心分野%'
+            ORDER BY t.created_at DESC
+            """)
+        defer { sqlite3_finalize(statement) }
+        while true {
+            switch sqlite3_step(statement) {
+            case SQLITE_ROW:
+                guard let persona = sqlite3_column_text(statement, 0), let body = sqlite3_column_text(statement, 1),
+                      let id = UUID(uuidString: String(cString: persona)),
+                      let source = Self.newsSourceFromPostBody(String(cString: body)),
+                      let key = NewsSourceIdentity.key(source) else { continue }
+                _ = try insertNewsSource(personaID: id, key: key, source: source, date: Date(timeIntervalSince1970: sqlite3_column_double(statement, 2)))
+            case SQLITE_DONE: return
+            default: throw lastError()
+            }
+        }
+    }
+
+    private static func newsSourceFromPostBody(_ body: String) -> URL? {
+        guard let marker = body.range(of: "\n\n出典: ", options: .backwards) else { return nil }
+        return URL(string: String(body[marker.upperBound...]))
     }
 
     private func relationTableSupportsReplies() throws -> Bool {
@@ -1644,15 +2612,25 @@ public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRe
         }
 
         let requiredColumns: [String: Set<String>] = [
+            "cloud_persona_sync": ["scope", "persona_id", "revision", "icon_sha", "sync_token", "preferences_json"],
+            "thought_additional_photos": ["thought_id", "position", "jpeg"],
+            "thought_views": ["thought_id", "kind", "operation_id"],
+            "thought_cloud_views": ["thought_id", "ai_reference"],
             "thoughts": ["id", "body", "created_at", "updated_at", "deleted_at"],
             "thought_relations": ["id", "source_thought_id", "target_thought_id", "relation_type", "created_at"],
             "personas": ["id", "display_name", "account_id", "biography", "handle", "kind", "created_at", "updated_at", "deleted_at"],
+            "thought_photos": ["thought_id", "jpeg"],
+            "automatic_news_sources": ["persona_id", "source_key", "source_url", "published_at"],
             "thought_authors": ["thought_id", "persona_id"],
             "thought_mentions": ["thought_id", "persona_id", "handle_snapshot", "range_location", "range_length", "created_at"],
             "tags": ["id", "name", "normalized_name", "created_at"],
+            "thought_bookmarks": ["thought_id", "saved_at"],
+            "ai_letters": ["id", "persona_id", "sender_name", "body", "created_at", "read_at", "source_key", "source_url", "match_reason", "thought_ids_json"],
+            "ai_interest_summaries": ["id", "window_start", "created_at", "body", "thought_ids_json"],
+            "ai_letter_attempts": ["day", "attempted_at"],
             "thought_tags": ["thought_id", "tag_id", "created_at"],
-            "ai_persona_configurations": ["persona_id", "role", "instructions", "auto_reply_enabled", "provider", "updated_at"],
-            "ai_post_generations": ["thought_id", "persona_id", "generation_kind", "reply_target_thought_id"],
+            "ai_persona_configurations": ["persona_id", "role", "instructions", "auto_reply_enabled", "provider", "updated_at", "character_parameters_json", "skills_json"],
+            "ai_post_generations": ["thought_id", "persona_id", "generation_kind", "reply_target_thought_id", "sources_json"],
             "daily_summaries": ["id", "day_start", "day_end", "content_json"],
             "weekly_summaries": ["id", "week_start", "week_end", "content_json"],
             "weekly_plans": ["id", "target_week_start", "target_week_end", "source_summary_id", "content_json"],
@@ -1996,9 +2974,25 @@ public final class SQLiteThoughtRepository: ThoughtRepository, AuthoredThoughtRe
     }
 
     private func executeAIConfigurationUpsert(_ configuration: AIPersonaConfiguration) throws {
-        let statement = try prepare("INSERT INTO ai_persona_configurations (persona_id, role, instructions, auto_reply_enabled, provider, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(persona_id) DO UPDATE SET role = excluded.role, instructions = excluded.instructions, auto_reply_enabled = excluded.auto_reply_enabled, provider = excluded.provider, updated_at = excluded.updated_at")
+        let parametersJSON = try configuration.characterParameters.map {
+            let parameters = try AIPersonaCharacterParameter.validated($0)
+            return String(decoding: try JSONEncoder().encode(parameters), as: UTF8.self)
+        }
+        let skillsJSON = try configuration.enabledSkills.map {
+            String(decoding: try JSONEncoder().encode(AIPersonaSkill.allCases.filter($0.contains)), as: UTF8.self)
+        }
+        let statement = try prepare("""
+            INSERT INTO ai_persona_configurations (persona_id, role, instructions, auto_reply_enabled, provider, updated_at, character_parameters_json, skills_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(persona_id) DO UPDATE SET role = excluded.role, instructions = excluded.instructions,
+                auto_reply_enabled = excluded.auto_reply_enabled, provider = excluded.provider, updated_at = excluded.updated_at,
+                character_parameters_json = COALESCE(excluded.character_parameters_json, ai_persona_configurations.character_parameters_json),
+                skills_json = COALESCE(excluded.skills_json, ai_persona_configurations.skills_json)
+            """)
         defer { sqlite3_finalize(statement) }
         try bind(configuration.personaID.uuidString, to: 1, in: statement); try bind(configuration.role, to: 2, in: statement); try bind(configuration.instructions, to: 3, in: statement); try bind(configuration.autoReplyEnabled ? Int32(1) : Int32(0), to: 4, in: statement); try bind(configuration.provider.rawValue, to: 5, in: statement); try bind(configuration.updatedAt.timeIntervalSince1970, to: 6, in: statement)
+        try bindOptional(parametersJSON, to: 7, in: statement)
+        try bindOptional(skillsJSON, to: 8, in: statement)
         guard sqlite3_step(statement) == SQLITE_DONE else { throw lastError() }
     }
 

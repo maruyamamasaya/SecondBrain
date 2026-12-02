@@ -1,0 +1,26 @@
+{
+  "tool": "built-in image_gen",
+  "mode": "generate",
+  "prompts": [
+    {
+      "id": "culture",
+      "name": "文化の標本室",
+      "prompt": "Use case: stylized-concept. Asset type: square avatar icon for a Japanese personal AI workspace, 文化の標本室. Primary request: a beautiful abstract non-human thematic icon. Subject: An abstract translucent archival specimen: a sculptural folded plane and a suspended circle, suggesting fragments of cultural memory. Warm mineral tones. Style: refined tactile 3D editorial sculpture, soft light, subtle texture and beautiful negative space. Composition: one clear centered silhouette, readable at 48px, comfortable circle-crop safe margin. Opaque full square background. No people, faces, characters, letters, numbers, text, logos, watermark."
+    },
+    {
+      "id": "books",
+      "name": "新刊の余白",
+      "prompt": "Use case: stylized-concept. Asset type: square avatar icon for a Japanese personal AI workspace, 新刊の余白. Primary request: a beautiful abstract non-human thematic icon. Subject: An abstract fan of luminous paper planes opening around a tiny glowing seed, suggesting new books and emerging ideas. Calm fresh tones. Style: refined tactile 3D editorial sculpture, soft light, subtle texture and beautiful negative space. Composition: one clear centered silhouette, readable at 48px, comfortable circle-crop safe margin. Opaque full square background. No people, faces, characters, letters, numbers, text, logos, watermark."
+    },
+    {
+      "id": "music",
+      "name": "音楽の系譜",
+      "prompt": "Use case: stylized-concept. Asset type: square avatar icon for a Japanese personal AI workspace, 音楽の系譜. Primary request: a beautiful abstract non-human thematic icon. Subject: Two interwoven sculptural sound-wave loops with a floating small sphere, suggesting musical lineage and resonance. Deep vibrant tones. Style: refined tactile 3D editorial sculpture, soft light, subtle texture and beautiful negative space. Composition: one clear centered silhouette, readable at 48px, comfortable circle-crop safe margin. Opaque full square background. No people, faces, characters, letters, numbers, text, logos, watermark."
+    },
+    {
+      "id": "research",
+      "name": "研究の窓",
+      "prompt": "Use case: stylized-concept. Asset type: square avatar icon for a Japanese personal AI workspace, 研究の窓. Primary request: a beautiful abstract non-human thematic icon. Subject: An abstract luminous aperture with orbiting particles and a crystalline prism, suggesting discovery and connections between ideas. Clear cool tones. Style: refined tactile 3D editorial sculpture, soft light, subtle texture and beautiful negative space. Composition: one clear centered silhouette, readable at 48px, comfortable circle-crop safe margin. Opaque full square background. No people, faces, characters, letters, numbers, text, logos, watermark."
+    }
+  ]
+}

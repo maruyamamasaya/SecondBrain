@@ -74,6 +74,26 @@ struct AIAPIUsageTests {
         #expect(all.callCount == 3)
     }
 
+    @Test func estimatesOnlySupportedOpenAIUsageWithMeasuredTokens() throws {
+        let usage = UsageMemory()
+        let now = Date()
+        for (provider, model, input, output) in [
+            (AIProvider.openAI, "gpt-5.6-luna", 1_000, 500),
+            (AIProvider.openAI, "gpt-5.6-terra", 300_000, 1_000),
+            (AIProvider.openAI, "unknown", 1_000, 500),
+            (AIProvider.openAI, "gpt-5.6-luna", nil, nil),
+            (AIProvider.gemini, "gemini", 1_000, 500)
+        ] as [(AIProvider, String, Int?, Int?)] {
+            try usage.saveUsage(.init(startedAt: now, feature: .personaPost, provider: provider.rawValue, model: model, status: .success, inputCharacters: 1, outputCharacters: 1, inputTokens: input, outputTokens: output))
+        }
+        let analytics = try LoadAIAPIUsageAnalytics(repository: usage)(period: .today, now: now)
+        #expect(analytics.openAICallCount == 4)
+        #expect(analytics.openAICallShare == 0.8)
+        #expect(analytics.openAIPricedCallCount == 2)
+        let estimate = try #require(analytics.openAIEstimatedUSD)
+        #expect(abs(estimate - 1.2188) < 0.000001)
+    }
+
     @Test func usageSchemaContainsNoContentColumns() throws {
         let fixture = try UsageFixture(); defer { fixture.remove() }; _ = try fixture.repository()
         var database: OpaquePointer?; #expect(sqlite3_open(fixture.databaseURL.path, &database) == SQLITE_OK); defer { sqlite3_close(database) }

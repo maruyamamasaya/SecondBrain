@@ -1,0 +1,1277 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "SecondBrain 個人用管理API",
+    "version": "0.1.0",
+    "description": "単一所有者のAPI。管理Webはsecondbrain/admin、iPhoneはsecondbrain/app、Mac資料同期はsecondbrain/notes scope。全操作で所有者subを照合する。"
+  },
+  "security": [
+    {
+      "OwnerAccessToken": []
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "OwnerAccessToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Cognito access token。secondbrain/admin scopeと登録済み所有者subが必要。ID tokenは受け付けない。"
+      }
+    }
+  },
+  "paths": {
+    "/v1/status": {
+      "get": {
+        "summary": "設定・日次件数・接続の登録状態",
+        "responses": {
+          "200": {
+            "description": "取得成功"
+          },
+          "401": {
+            "description": "認証なし・scope不足"
+          },
+          "403": {
+            "description": "所有者以外"
+          }
+        }
+      }
+    },
+    "/v1/personas": {
+      "get": {
+        "summary": "ペルソナ一覧",
+        "responses": {
+          "200": {
+            "description": "取得成功"
+          },
+          "401": {
+            "description": "認証なし・scope不足"
+          },
+          "403": {
+            "description": "所有者以外"
+          }
+        },
+        "parameters": [
+          {
+            "name": "assets",
+            "in": "query",
+            "required": false,
+            "description": "1で画像本文を除き、iconのSHA-256等の参照情報を返す。",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/documents": {
+      "get": {
+        "summary": "参照資料一覧",
+        "responses": {
+          "200": {
+            "description": "取得成功"
+          },
+          "401": {
+            "description": "認証なし・scope不足"
+          },
+          "403": {
+            "description": "所有者以外"
+          }
+        }
+      }
+    },
+    "/v1/posts": {
+      "get": {
+        "summary": "投稿一覧（新しい順・cursor付き）",
+        "responses": {
+          "200": {
+            "description": "取得成功"
+          },
+          "401": {
+            "description": "認証なし・scope不足"
+          },
+          "403": {
+            "description": "所有者以外"
+          }
+        }
+      }
+    },
+    "/v1/jobs": {
+      "get": {
+        "summary": "自動生成の実行履歴",
+        "responses": {
+          "200": {
+            "description": "取得成功"
+          },
+          "401": {
+            "description": "認証なし・scope不足"
+          },
+          "403": {
+            "description": "所有者以外"
+          }
+        }
+      }
+    },
+    "/v1/audit": {
+      "get": {
+        "summary": "設定変更の監査記録",
+        "responses": {
+          "200": {
+            "description": "取得成功"
+          },
+          "401": {
+            "description": "認証なし・scope不足"
+          },
+          "403": {
+            "description": "所有者以外"
+          }
+        }
+      }
+    },
+    "/v1/settings": {
+      "put": {
+        "summary": "自動投稿設定をrevision付きで更新",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "更新成功"
+          },
+          "400": {
+            "description": "入力条件違反"
+          },
+          "403": {
+            "description": "所有者以外"
+          },
+          "409": {
+            "description": "revision競合・件数上限"
+          }
+        }
+      }
+    },
+    "/v1/secret": {
+      "put": {
+        "summary": "OpenAIキーの登録・更新。秘密値は返却しない",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "更新成功"
+          },
+          "400": {
+            "description": "入力条件違反"
+          },
+          "403": {
+            "description": "所有者以外"
+          },
+          "409": {
+            "description": "revision競合・件数上限"
+          }
+        }
+      }
+    },
+    "/v1/personas/{id}": {
+      "put": {
+        "summary": "UUID指定のペルソナをrevision付きで作成・更新",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "更新成功"
+          },
+          "400": {
+            "description": "入力条件違反"
+          },
+          "403": {
+            "description": "所有者以外"
+          },
+          "409": {
+            "description": "revision競合・件数上限"
+          }
+        }
+      },
+      "delete": {
+        "summary": "revisionを照合して削除（資料は今後の参照から外す）",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "revision"
+                ],
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "削除成功"
+          },
+          "409": {
+            "description": "更新競合"
+          }
+        }
+      },
+      "get": {
+        "summary": "AI詳細・アイコン取得（管理用）",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "icon",
+            "in": "query",
+            "required": false,
+            "description": "現在の画像のSHA-256。省略時は旧形式詳細。",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "認証済みの設定または画像情報"
+          }
+        }
+      }
+    },
+    "/v1/documents/{id}": {
+      "put": {
+        "summary": "UTF-8資料をrevision付きで作成・更新",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "更新成功"
+          },
+          "400": {
+            "description": "入力条件違反"
+          },
+          "403": {
+            "description": "所有者以外"
+          },
+          "409": {
+            "description": "revision競合・件数上限"
+          }
+        }
+      },
+      "delete": {
+        "summary": "revisionを照合して削除（資料は今後の参照から外す）",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "revision"
+                ],
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "削除成功"
+          },
+          "409": {
+            "description": "更新競合"
+          }
+        }
+      }
+    },
+    "/v1/app/summary": {
+      "get": {
+        "summary": "iPhone向け読み取り専用運用サマリー",
+        "description": "secondbrain/app scopeが必要。稼働設定・JST日次件数・資料と人物の件数・直近実行の状態と時刻を返す。秘密値・投稿本文・archive・資料本文は返さない。資料の最終反映はMacの稼働確認ではない。",
+        "responses": {
+          "200": {
+            "description": "取得時点の運用snapshot"
+          },
+          "403": {
+            "description": "scopeまたは所有者が不一致"
+          }
+        }
+      }
+    },
+    "/v1/setup/persona-groups": {
+      "put": {
+        "summary": "公式窓口3件と既存固定UUIDの個人9人を原子的に引き継ぐ",
+        "description": "secondbrain/admin scopeと登録済み所有者が必要。",
+        "responses": {
+          "200": {
+            "description": "成功または適用済み／実行済み"
+          },
+          "403": {
+            "description": "権限なし"
+          },
+          "409": {
+            "description": "競合／上限"
+          }
+        }
+      }
+    },
+    "/v1/news": {
+      "get": {
+        "summary": "ニュース取得設定と公式記事の抜粋を取得",
+        "description": "secondbrain/admin scopeと登録済み所有者が必要。",
+        "responses": {
+          "200": {
+            "description": "成功または適用済み／実行済み"
+          },
+          "403": {
+            "description": "権限なし"
+          },
+          "409": {
+            "description": "競合／上限"
+          }
+        }
+      }
+    },
+    "/v1/news/settings": {
+      "put": {
+        "summary": "公式ニュース取得の有効状態をrevision付きで変更",
+        "description": "secondbrain/admin scopeと登録済み所有者が必要。",
+        "responses": {
+          "200": {
+            "description": "成功または適用済み／実行済み"
+          },
+          "403": {
+            "description": "権限なし"
+          },
+          "409": {
+            "description": "競合／上限"
+          }
+        }
+      }
+    },
+    "/v1/news/refresh": {
+      "put": {
+        "summary": "現在の6時間枠で未実行の場合だけ公式ニュースを取得",
+        "description": "secondbrain/admin scopeと登録済み所有者が必要。",
+        "responses": {
+          "200": {
+            "description": "成功または適用済み／実行済み"
+          },
+          "403": {
+            "description": "権限なし"
+          },
+          "409": {
+            "description": "競合／上限"
+          }
+        }
+      }
+    },
+    "/v1/costs": {
+      "get": {
+        "summary": "保存済みのAWS費用を閲覧（有料照会なし）",
+        "description": "所有者admin scopeのみ。アカウント全体でありSecondBrain単独の配賦ではない。取得失敗時はunavailableを返し、過去データと取得日時を保持する。",
+        "responses": {
+          "200": {
+            "description": "費用snapshotまたは取得不能状態"
+          }
+        }
+      }
+    },
+    "/v1/app/post-views": {
+      "get": {
+        "summary": "投稿のAWS側AI参照累計（secondbrain/app）",
+        "parameters": [
+          {
+            "name": "ids",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 1900
+            },
+            "description": "最大50件の投稿UUIDをカンマ区切りで指定。取得自体は加算しない。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "itemsにidとaiReferenceの累計を返す。未記録は0。"
+          },
+          "400": {
+            "description": "UUID形式または件数が不正。"
+          },
+          "403": {
+            "description": "所有者またはscopeが不正。"
+          }
+        }
+      }
+    },
+    "/v1/costs/refresh": {
+      "put": {
+        "summary": "必要なときだけAWS費用を取得（所有者admin scope）",
+        "description": "成功24時間・失敗1時間の再利用を維持。実照会は1回$0.01。",
+        "responses": {
+          "200": {
+            "description": "費用snapshotまたは取得不能状態"
+          }
+        }
+      }
+    },
+    "/v1/app/costs/refresh": {
+      "put": {
+        "summary": "iPhoneから明示的にAWS費用を取得（所有者app scope）",
+        "responses": {
+          "200": {
+            "description": "費用snapshotまたは取得不能状態"
+          }
+        }
+      }
+    },
+    "/v1/app/post-images/{id}/{index}": {
+      "get": {
+        "summary": "確定済み投稿の非公開画像を取得（所有者＋secondbrain/app）",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "index",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "jpeg（base64）とsha256。最大JPEG2MB。取得は生成しない。"
+          },
+          "400": {
+            "description": "画像が未確定、index不正、または整合性不一致。"
+          },
+          "403": {
+            "description": "所有者またはscope不一致。"
+          }
+        }
+      }
+    },
+    "/v1/app/personas/{id}/images": {
+      "put": {
+        "summary": "人物の画像生成オン・オフと1〜4枚をrevision付き更新（secondbrain/app）",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "revision",
+                  "generateImages",
+                  "imageCount"
+                ],
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "generateImages": {
+                    "type": "boolean"
+                  },
+                  "imageCount": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "更新済み人物。ニュース・公式窓口ではオンでも生成しない。"
+          },
+          "400": {
+            "description": "入力不正。"
+          },
+          "403": {
+            "description": "権限不正。"
+          },
+          "409": {
+            "description": "revision競合。"
+          }
+        }
+      }
+    },
+    "/v1/app/articles": {
+      "get": {
+        "summary": "非公開AIブログ記事を新しい順に10件取得（secondbrain/app）",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 150
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "items（title/html/personaName/sourcePostIds/createdAt）、after、hasMore"
+          }
+        }
+      }
+    },
+    "/v1/app/personas/{id}/follow": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "summary": "所有者のフォロー状態を取得（secondbrain/app）",
+        "responses": {
+          "200": {
+            "description": "following: boolean。未登録はfalse"
+          },
+          "403": {
+            "description": "所有者またはscope不一致"
+          }
+        }
+      },
+      "put": {
+        "summary": "AIのフォロー／解除。人物設定は変更しない（secondbrain/app）",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "following"
+                ],
+                "properties": {
+                  "following": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "保存済みfollowing。再送可能"
+          },
+          "400": {
+            "description": "不正な入力／人物なし"
+          },
+          "403": {
+            "description": "所有者またはscope不一致"
+          }
+        }
+      }
+    },
+    "/v1/public-feeds": {
+      "get": {
+        "summary": "共有公開情報24配信先・取得状態・見出し・日時（閲覧ではHTTP取得しない）",
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "401": {
+            "description": "認証なし・scope不足"
+          },
+          "403": {
+            "description": "所有者以外"
+          }
+        }
+      }
+    },
+    "/v1/public-feeds/settings": {
+      "put": {
+        "summary": "共有取得の有効・停止（enabledとrevision）",
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "401": {
+            "description": "認証なし・scope不足"
+          },
+          "403": {
+            "description": "所有者以外"
+          }
+        }
+      }
+    },
+    "/v1/public-feeds/refresh": {
+      "put": {
+        "summary": "期限が来た登録先だけ共有取得（LLMなし・同じ間隔の再取得なし）",
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "401": {
+            "description": "認証なし・scope不足"
+          },
+          "403": {
+            "description": "所有者以外"
+          }
+        }
+      }
+    },
+    "/v1/workspace/posts": {
+      "get": {
+        "summary": "共有投稿を取得（afterは昇順、未指定／beforeは降順）",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,20}$"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,20}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得または保存成功。投稿保存とAI返信完了は別。"
+          },
+          "400": {
+            "description": "入力・返信先・cursorが不正"
+          },
+          "401": {
+            "description": "JWT認証なし"
+          },
+          "403": {
+            "description": "scope不足または所有者以外"
+          },
+          "409": {
+            "description": "更新競合。同じUUID・同じ内容で結果を再確認する"
+          }
+        }
+      },
+      "post": {
+        "summary": "本人の共有投稿を追加し、AI指定時は返信を1回依頼",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "body"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 140
+                  },
+                  "personaId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "nullable": true
+                  },
+                  "parentId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "取得または保存成功。投稿保存とAI返信完了は別。"
+          },
+          "400": {
+            "description": "入力・返信先・cursorが不正"
+          },
+          "401": {
+            "description": "JWT認証なし"
+          },
+          "403": {
+            "description": "scope不足または所有者以外"
+          },
+          "409": {
+            "description": "更新競合。同じUUID・同じ内容で結果を再確認する"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "profile",
+          "in": "query",
+          "schema": {
+            "type": "string"
+          },
+          "description": "選択中のプロフィールUUID（@IDも可）。省略時は最初のプロフィール。投稿・会話はプロフィール別に分離する。"
+        }
+      ]
+    },
+    "/v1/workspace/threads/{id}": {
+      "get": {
+        "summary": "共有会話の直近30件と返信待ち状態を取得",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得または保存成功。投稿保存とAI返信完了は別。"
+          },
+          "400": {
+            "description": "入力・返信先・cursorが不正"
+          },
+          "401": {
+            "description": "JWT認証なし"
+          },
+          "403": {
+            "description": "scope不足または所有者以外"
+          },
+          "409": {
+            "description": "更新競合。同じUUID・同じ内容で結果を再確認する"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "profile",
+          "in": "query",
+          "schema": {
+            "type": "string"
+          },
+          "description": "選択中のプロフィールUUID（@IDも可）。省略時は最初のプロフィール。投稿・会話はプロフィール別に分離する。"
+        }
+      ]
+    },
+    "/v1/workspace/jobs/{id}": {
+      "get": {
+        "summary": "本人投稿IDに対応するAI返信の状態を取得",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得または保存成功。投稿保存とAI返信完了は別。"
+          },
+          "400": {
+            "description": "入力・返信先・cursorが不正"
+          },
+          "401": {
+            "description": "JWT認証なし"
+          },
+          "403": {
+            "description": "scope不足または所有者以外"
+          },
+          "409": {
+            "description": "更新競合。同じUUID・同じ内容で結果を再確認する"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "profile",
+          "in": "query",
+          "schema": {
+            "type": "string"
+          },
+          "description": "選択中のプロフィールUUID（@IDも可）。省略時は最初のプロフィール。投稿・会話はプロフィール別に分離する。"
+        }
+      ]
+    },
+    "/v1/app/workspace/posts": {
+      "get": {
+        "summary": "iPhoneへ共有投稿・会話を取得（app scope、読み取り専用）",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,20}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得または保存成功。投稿保存とAI返信完了は別。"
+          },
+          "400": {
+            "description": "入力・返信先・cursorが不正"
+          },
+          "401": {
+            "description": "JWT認証なし"
+          },
+          "403": {
+            "description": "scope不足または所有者以外"
+          },
+          "409": {
+            "description": "更新競合。同じUUID・同じ内容で結果を再確認する"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "profile",
+          "in": "query",
+          "schema": {
+            "type": "string"
+          },
+          "description": "選択中のプロフィールUUID（@IDも可）。省略時は最初のプロフィール。投稿・会話はプロフィール別に分離する。"
+        }
+      ]
+    },
+    "/v1/app/personas": {
+      "get": {
+        "summary": "AI設定の改訂一覧・一括取得",
+        "parameters": [
+          {
+            "name": "sync",
+            "in": "query",
+            "required": false,
+            "description": "1で画像・設定本文を除く改訂一覧。protocolVersion=1。",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "required": false,
+            "description": "UUIDをカンマ区切りで1〜20件。重複不可。一括取得。",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "認証済みの設定または画像情報"
+          }
+        }
+      }
+    },
+    "/v1/app/personas/{id}": {
+      "get": {
+        "summary": "AI詳細・アイコン取得",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "icon",
+            "in": "query",
+            "required": false,
+            "description": "現在の画像のSHA-256。省略時は旧形式詳細。",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "認証済みの設定または画像情報"
+          }
+        }
+      }
+    },
+    "/v1/persona-assets/migrate": {
+      "post": {
+        "summary": "管理用AIアイコン移行（既定はプレビュー）",
+        "description": "apply=trueはS3の原本検証後、人物単位で改訂を照合して保存。途中失敗時は再実行可能。適用前に設定バックアップを取得する。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ids"
+                ],
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "apply": {
+                    "type": "boolean",
+                    "default": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "人物別の移行要否・改訂・画像情報"
+          },
+          "409": {
+            "description": "設定が更新されたため移行を中止"
+          }
+        }
+      }
+    },
+    "/v1/profiles": {
+      "get": {
+        "summary": "接続中の所有者のプロフィール一覧",
+        "responses": {
+          "200": {
+            "description": "画像本文を含まない一覧"
+          }
+        }
+      },
+      "post": {
+        "summary": "@IDを作成する。最初のプロフィールは既存の投稿を引き継ぐ",
+        "responses": {
+          "200": {
+            "description": "保存済みプロフィール"
+          },
+          "409": {
+            "description": "@ID重複・更新競合"
+          }
+        }
+      }
+    },
+    "/v1/app/profiles": {
+      "get": {
+        "summary": "接続中の所有者のプロフィール一覧",
+        "responses": {
+          "200": {
+            "description": "画像本文を含まない一覧"
+          }
+        }
+      },
+      "post": {
+        "summary": "@IDを作成する。最初のプロフィールは既存の投稿を引き継ぐ",
+        "responses": {
+          "200": {
+            "description": "保存済みプロフィール"
+          },
+          "409": {
+            "description": "@ID重複・更新競合"
+          }
+        }
+      }
+    },
+    "/v1/profiles/{handle}": {
+      "parameters": [
+        {
+          "name": "handle",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "description": "@IDまたは不変プロフィールUUID"
+        }
+      ],
+      "get": {
+        "summary": "プロフィールとJPEGを取得",
+        "responses": {
+          "200": {
+            "description": "プロフィール"
+          }
+        }
+      },
+      "put": {
+        "summary": "revisionを使って表示名・@ID・画像を保存",
+        "responses": {
+          "200": {
+            "description": "保存済みプロフィール"
+          },
+          "409": {
+            "description": "更新競合"
+          }
+        }
+      }
+    },
+    "/v1/app/profiles/{handle}": {
+      "parameters": [
+        {
+          "name": "handle",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "description": "@IDまたは不変プロフィールUUID"
+        }
+      ],
+      "get": {
+        "summary": "プロフィールとJPEGを取得",
+        "responses": {
+          "200": {
+            "description": "プロフィール"
+          }
+        }
+      },
+      "put": {
+        "summary": "revisionを使って表示名・@ID・画像を保存",
+        "responses": {
+          "200": {
+            "description": "保存済みプロフィール"
+          },
+          "409": {
+            "description": "更新競合"
+          }
+        }
+      }
+    },
+    "/v1/articles": {
+      "get": {
+        "summary": "Web用のAIブログ一覧（admin scope）",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 150
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "items（title/html/personaName/sourcePostIds/createdAt）、after、hasMore"
+          }
+        }
+      }
+    },
+    "/v1/letters": {
+      "get": {
+        "summary": "所有者共通AIレター一覧（20件／admin scope）",
+        "responses": {
+          "200": {
+            "description": "成功。既読は未読へ戻さない。"
+          }
+        },
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          }
+        ]
+      }
+    },
+    "/v1/letters/{id}/read": {
+      "put": {
+        "summary": "AIレターを既読にする（admin scope）",
+        "responses": {
+          "200": {
+            "description": "成功。既読は未読へ戻さない。"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/app/letters/{id}": {
+      "put": {
+        "summary": "端末原本のレターを複製し既読を返す（app scope）",
+        "responses": {
+          "200": {
+            "description": "成功。既読は未読へ戻さない。"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

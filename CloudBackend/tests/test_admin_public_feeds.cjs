@@ -1,0 +1,32 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+function element() { return {children:[], textContent:'', append(...xs){this.children.push(...xs)}, replaceChildren(){this.children=[]}}; }
+test('public sources show freshness, failures and safe original links without executing titles',async()=>{
+  const controls=Object.fromEntries(['public-feed-status','public-feed-toggle','public-feed-list'].map(k=>[k,element()]));
+  controls['public-feed-search']={value:''};controls['public-feed-issues-only']={checked:false};controls['public-feed-visible-count']=element();
+  const source={name:'Apple',hosts:['www.apple.com'],state:'failed',stale:true,intervalSeconds:21600,checkedAt:null,items:[{title:'<script>alert(1)</script>',url:'https://www.apple.com/jp/newsroom/a',publishedAt:'2026-11-20'},{title:'unsafe',url:'javascript:alert(1)'},{title:'foreign',url:'https://evil.test/'}]};
+  const c={$:k=>controls[k],api:async()=>({enabled:true,revision:1,sources:[source]}),URL,date:x=>x,document:{createElement:element,createTextNode:x=>({textContent:x})}};
+  vm.createContext(c);
+  const js=fs.readFileSync(path.join(__dirname,'../admin/app.js'),'utf8');
+  vm.runInContext(js.slice(js.indexOf('let publicFeedSettings ='),js.indexOf('function renderPersonaCards()')),c);
+  await c.loadPublicFeeds();
+  assert.match(controls['public-feed-status'].textContent,/登録1件.*記事3件/);
+  const card=controls['public-feed-list'].children[0];
+  assert.equal(card.children[0].textContent,'Apple（3件） · 取得失敗');
+  assert.match(card.children[1].textContent,/取得失敗.*確認期限切れ/);
+  assert.equal(card.children.length,3);
+  const link=card.children[2].children[0];
+  assert.equal(link.textContent,'<script>alert(1)</script>');assert.equal(link.rel,'noopener noreferrer');
+  controls['public-feed-search'].value='not found';c.renderPublicFeeds();
+  assert.match(controls['public-feed-visible-count'].textContent,/表示 0配信 ／ 全 1配信/);
+  assert.match(controls['public-feed-list'].children[0].textContent,/条件に一致/);
+  controls['public-feed-search'].value='Apple';controls['public-feed-issues-only'].checked=true;c.renderPublicFeeds();
+  assert.match(controls['public-feed-visible-count'].textContent,/表示 1配信/);
+  source.state='ok';source.stale=false;c.renderPublicFeeds();
+  assert.match(controls['public-feed-visible-count'].textContent,/表示 0配信/);
+  controls['public-feed-issues-only'].checked=false;controls['public-feed-search'].value='alert';c.renderPublicFeeds();
+  assert.match(controls['public-feed-visible-count'].textContent,/表示 1配信/);
+});

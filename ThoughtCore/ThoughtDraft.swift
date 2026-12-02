@@ -2,6 +2,7 @@ import Foundation
 
 public enum ThoughtDraft {
     public static let characterLimit = 140
+    public static let aiCharacterLimit = 4_000
 
     public static func limited(_ body: String) -> String {
         String(body.prefix(characterLimit))

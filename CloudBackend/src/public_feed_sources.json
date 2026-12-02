@@ -1,0 +1,1140 @@
+[
+  {
+    "id": "nhk",
+    "name": "NHK 主要ニュース",
+    "url": "https://news.web.nhk/n-data/conf/na/rss/cat0.xml",
+    "hosts": [
+      "www3.nhk.or.jp",
+      "www.nhk.or.jp",
+      "news.web.nhk"
+    ],
+    "topics": [
+      "ニュース",
+      "社会",
+      "政治",
+      "国内"
+    ],
+    "intervalSeconds": 3600,
+    "freshSeconds": 7200,
+    "maxAgeSeconds": 172800
+  },
+  {
+    "id": "asahi",
+    "name": "朝日新聞 主要ニュース",
+    "url": "https://www.asahi.com/rss/asahi/newsheadlines.rdf",
+    "hosts": [
+      "www.asahi.com"
+    ],
+    "topics": [
+      "ニュース",
+      "社会",
+      "政治",
+      "国内"
+    ],
+    "intervalSeconds": 3600,
+    "freshSeconds": 7200,
+    "maxAgeSeconds": 172800
+  },
+  {
+    "id": "mainichi",
+    "name": "毎日新聞 速報",
+    "url": "https://mainichi.jp/rss/etc/mainichi-flash.rss",
+    "hosts": [
+      "mainichi.jp"
+    ],
+    "topics": [
+      "ニュース",
+      "社会",
+      "政治",
+      "国内"
+    ],
+    "intervalSeconds": 3600,
+    "freshSeconds": 7200,
+    "maxAgeSeconds": 172800
+  },
+  {
+    "id": "bbc",
+    "name": "BBC 日本語",
+    "url": "https://feeds.bbci.co.uk/japanese/rss.xml",
+    "hosts": [
+      "www.bbc.com",
+      "www.bbc.co.uk"
+    ],
+    "topics": [
+      "海外",
+      "国際",
+      "世界",
+      "ニュース"
+    ],
+    "intervalSeconds": 10800,
+    "freshSeconds": 21600,
+    "maxAgeSeconds": 345600
+  },
+  {
+    "id": "yahoo-business",
+    "name": "Yahoo!ニュース 経済",
+    "url": "https://news.yahoo.co.jp/rss/topics/business.xml",
+    "hosts": [
+      "news.yahoo.co.jp"
+    ],
+    "topics": [
+      "経済",
+      "金融",
+      "ビジネス"
+    ],
+    "intervalSeconds": 10800,
+    "freshSeconds": 21600,
+    "maxAgeSeconds": 172800
+  },
+  {
+    "id": "yahoo-entertainment",
+    "name": "Yahoo!ニュース エンタメ",
+    "url": "https://news.yahoo.co.jp/rss/topics/entertainment.xml",
+    "hosts": [
+      "news.yahoo.co.jp"
+    ],
+    "topics": [
+      "音楽",
+      "映画",
+      "芸能",
+      "文化"
+    ],
+    "intervalSeconds": 10800,
+    "freshSeconds": 21600,
+    "maxAgeSeconds": 172800
+  },
+  {
+    "id": "yahoo-sports",
+    "name": "Yahoo!ニュース スポーツ",
+    "url": "https://news.yahoo.co.jp/rss/topics/sports.xml",
+    "hosts": [
+      "news.yahoo.co.jp"
+    ],
+    "topics": [
+      "スポーツ",
+      "野球",
+      "サッカー"
+    ],
+    "intervalSeconds": 10800,
+    "freshSeconds": 21600,
+    "maxAgeSeconds": 172800
+  },
+  {
+    "id": "yahoo-science",
+    "name": "Yahoo!ニュース 科学",
+    "url": "https://news.yahoo.co.jp/rss/topics/science.xml",
+    "hosts": [
+      "news.yahoo.co.jp"
+    ],
+    "topics": [
+      "科学",
+      "研究",
+      "宇宙"
+    ],
+    "intervalSeconds": 10800,
+    "freshSeconds": 21600,
+    "maxAgeSeconds": 172800
+  },
+  {
+    "id": "jma-weather",
+    "name": "気象庁 天気概況",
+    "url": "https://www.data.jma.go.jp/developer/xml/feed/regular_l.xml",
+    "hosts": [
+      "www.data.jma.go.jp"
+    ],
+    "topics": [
+      "天気",
+      "気象",
+      "予報"
+    ],
+    "intervalSeconds": 10800,
+    "freshSeconds": 21600,
+    "maxAgeSeconds": 86400
+  },
+  {
+    "id": "jma-alert",
+    "name": "気象庁 気象警報・注意報",
+    "url": "https://www.data.jma.go.jp/developer/xml/feed/extra_l.xml",
+    "hosts": [
+      "www.data.jma.go.jp"
+    ],
+    "topics": [
+      "気象",
+      "防災",
+      "警報",
+      "注意報"
+    ],
+    "intervalSeconds": 3600,
+    "freshSeconds": 7200,
+    "maxAgeSeconds": 21600
+  },
+  {
+    "id": "jma-earthquake",
+    "name": "気象庁 地震・津波・火山",
+    "url": "https://www.data.jma.go.jp/developer/xml/feed/eqvol_l.xml",
+    "hosts": [
+      "www.data.jma.go.jp"
+    ],
+    "topics": [
+      "地震",
+      "津波",
+      "火山",
+      "防災"
+    ],
+    "intervalSeconds": 900,
+    "freshSeconds": 1800,
+    "maxAgeSeconds": 21600
+  },
+  {
+    "id": "mhlw",
+    "name": "厚生労働省 お知らせ",
+    "url": "https://www.mhlw.go.jp/stf/news.rdf",
+    "hosts": [
+      "www.mhlw.go.jp"
+    ],
+    "topics": [
+      "政府",
+      "国の知らせ",
+      "健康",
+      "医療",
+      "労働",
+      "福祉"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 43200,
+    "maxAgeSeconds": 604800
+  },
+  {
+    "id": "ipa",
+    "name": "IPA セキュリティ",
+    "url": "https://www.ipa.go.jp/security/rss/alert.rdf",
+    "hosts": [
+      "www.ipa.go.jp"
+    ],
+    "topics": [
+      "セキュリティ",
+      "安全",
+      "IT",
+      "脆弱性"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 43200,
+    "maxAgeSeconds": 2592000
+  },
+  {
+    "id": "itmedia",
+    "name": "ITmedia NEWS",
+    "url": "https://rss.itmedia.co.jp/rss/2.0/news_bursts.xml",
+    "hosts": [
+      "www.itmedia.co.jp",
+      "www.itmedia.co.jp"
+    ],
+    "topics": [
+      "IT",
+      "技術",
+      "AI",
+      "テクノロジー"
+    ],
+    "intervalSeconds": 10800,
+    "freshSeconds": 21600,
+    "maxAgeSeconds": 345600
+  },
+  {
+    "id": "jaxa",
+    "name": "JAXA プレスリリース",
+    "url": "https://www.jaxa.jp/rss/press_j.rdf",
+    "hosts": [
+      "www.jaxa.jp",
+      "global.jaxa.jp"
+    ],
+    "topics": [
+      "宇宙",
+      "科学",
+      "研究"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 43200,
+    "maxAgeSeconds": 2592000
+  },
+  {
+    "id": "digital",
+    "name": "デジタル庁 お知らせ",
+    "url": "https://www.digital.go.jp/rss/news.xml",
+    "hosts": [
+      "www.digital.go.jp"
+    ],
+    "topics": [
+      "政府",
+      "国の知らせ",
+      "行政",
+      "デジタル"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 43200,
+    "maxAgeSeconds": 604800
+  },
+  {
+    "id": "apple",
+    "name": "Apple Newsroom 日本",
+    "url": "https://www.apple.com/jp/newsroom/rss-feed.rss",
+    "hosts": [
+      "www.apple.com"
+    ],
+    "topics": [
+      "Apple",
+      "iPhone",
+      "iPad",
+      "Mac",
+      "新製品",
+      "メーカー"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 43200,
+    "maxAgeSeconds": 2592000
+  },
+  {
+    "id": "tesla",
+    "name": "Electrek Tesla（専門報道）",
+    "url": "https://electrek.co/guides/tesla/feed/",
+    "hosts": [
+      "electrek.co"
+    ],
+    "topics": [
+      "Tesla",
+      "テスラ",
+      "EV",
+      "電気自動車",
+      "車",
+      "モビリティ"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 43200,
+    "maxAgeSeconds": 604800
+  },
+  {
+    "id": "fashion",
+    "name": "FASHIONSNAP",
+    "url": "https://www.fashionsnap.com/rss.xml",
+    "hosts": [
+      "www.fashionsnap.com"
+    ],
+    "topics": [
+      "ファッション",
+      "服",
+      "ブランド",
+      "コスメ",
+      "新商品"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 43200,
+    "maxAgeSeconds": 604800
+  },
+  {
+    "id": "culture",
+    "name": "CINRA カルチャー",
+    "url": "https://www.cinra.net/feed",
+    "hosts": [
+      "www.cinra.net"
+    ],
+    "topics": [
+      "カルチャー",
+      "文化",
+      "アート",
+      "映画",
+      "展覧会"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 43200,
+    "maxAgeSeconds": 604800
+  },
+  {
+    "id": "music",
+    "name": "音楽ナタリー",
+    "url": "https://natalie.mu/music/feed/news",
+    "hosts": [
+      "natalie.mu"
+    ],
+    "topics": [
+      "音楽",
+      "ライブ",
+      "新曲",
+      "カルチャー"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 43200,
+    "maxAgeSeconds": 604800
+  },
+  {
+    "id": "products",
+    "name": "PR TIMES 新着発表",
+    "url": "https://prtimes.jp/index.rdf",
+    "hosts": [
+      "prtimes.jp"
+    ],
+    "topics": [
+      "新商品",
+      "新製品",
+      "メーカー",
+      "グッズ"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 43200,
+    "maxAgeSeconds": 604800
+  },
+  {
+    "id": "pokemon",
+    "name": "ポケモン公式 更新情報",
+    "url": "https://www.pokemon.co.jp/api/info/index/?limit=20&page=1",
+    "hosts": [
+      "www.pokemon.co.jp",
+      "www.pokemon-card.com",
+      "www.pokemonsleep.net",
+      "pokemongo.com",
+      "www.pokemoncenter-online.com",
+      "www.pokemonunite.jp",
+      "www.pocoapokemon.jp"
+    ],
+    "topics": [
+      "ポケモン",
+      "Pokemon",
+      "Pokémon",
+      "ゲーム",
+      "カード",
+      "グッズ"
+    ],
+    "format": "pokemon",
+    "intervalSeconds": 21600,
+    "freshSeconds": 43200,
+    "maxAgeSeconds": 2592000
+  },
+  {
+    "id": "pigeon",
+    "name": "ピジョン 商品・サービス",
+    "url": "https://www.pigeon.co.jp/news/data.json",
+    "hosts": [
+      "www.pigeon.co.jp"
+    ],
+    "topics": [
+      "赤ちゃん",
+      "ベビー",
+      "育児",
+      "哺乳",
+      "ピジョン",
+      "新商品"
+    ],
+    "format": "pigeon",
+    "intervalSeconds": 21600,
+    "freshSeconds": 43200,
+    "maxAgeSeconds": 2592000
+  },
+  {
+    "id": "openai",
+    "name": "OpenAI 公式発表",
+    "url": "https://openai.com/news/rss.xml",
+    "hosts": [
+      "openai.com"
+    ],
+    "topics": [
+      "AI",
+      "OpenAI",
+      "ChatGPT",
+      "モデル"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 43200,
+    "maxAgeSeconds": 1209600
+  },
+  {
+    "id": "deepmind",
+    "name": "Google DeepMind 公式ブログ",
+    "url": "https://deepmind.google/blog/rss.xml",
+    "hosts": [
+      "deepmind.google"
+    ],
+    "topics": [
+      "AI",
+      "Gemini",
+      "研究"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 43200,
+    "maxAgeSeconds": 1209600
+  },
+  {
+    "id": "huggingface",
+    "name": "Hugging Face 公式ブログ",
+    "url": "https://huggingface.co/blog/feed.xml",
+    "hosts": [
+      "huggingface.co"
+    ],
+    "topics": [
+      "AI",
+      "開発",
+      "オープンモデル"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 43200,
+    "maxAgeSeconds": 1209600
+  },
+  {
+    "id": "nvidia",
+    "name": "NVIDIA 開発者公式ブログ",
+    "url": "https://developer.nvidia.com/blog/feed/",
+    "hosts": [
+      "developer.nvidia.com"
+    ],
+    "topics": [
+      "AI",
+      "GPU",
+      "開発",
+      "エージェント"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 43200,
+    "maxAgeSeconds": 1209600
+  },
+  {
+    "id": "kagoshima-pref",
+    "name": "鹿児島県 新着行政情報",
+    "url": "https://www.pref.kagoshima.jp/saishin/saishin.xml",
+    "hosts": [
+      "www.pref.kagoshima.jp"
+    ],
+    "topics": [
+      "鹿児島",
+      "行政",
+      "県政"
+    ],
+    "intervalSeconds": 3600,
+    "freshSeconds": 7200,
+    "maxAgeSeconds": 604800
+  },
+  {
+    "id": "kagoshima-disaster",
+    "name": "鹿児島県 防災情報",
+    "url": "https://www.pref.kagoshima.jp/bosai/shinchaku/shinchaku.xml",
+    "hosts": [
+      "www.pref.kagoshima.jp"
+    ],
+    "topics": [
+      "鹿児島",
+      "防災",
+      "行政"
+    ],
+    "intervalSeconds": 3600,
+    "freshSeconds": 7200,
+    "maxAgeSeconds": 604800
+  },
+  {
+    "id": "kagoshima-city",
+    "name": "鹿児島市 新着情報",
+    "url": "https://www.city.kagoshima.lg.jp/shinchaku/shinchaku.xml",
+    "hosts": [
+      "www.city.kagoshima.lg.jp"
+    ],
+    "topics": [
+      "鹿児島",
+      "行政",
+      "市政"
+    ],
+    "intervalSeconds": 3600,
+    "freshSeconds": 7200,
+    "maxAgeSeconds": 604800
+  },
+  {
+    "id": "shinagawa-ward",
+    "name": "品川区 新着情報",
+    "url": "https://www.city.shinagawa.tokyo.jp/news.rss",
+    "hosts": [
+      "www.city.shinagawa.tokyo.jp"
+    ],
+    "topics": [
+      "品川区",
+      "行政",
+      "区政",
+      "防災"
+    ],
+    "intervalSeconds": 3600,
+    "freshSeconds": 7200,
+    "maxAgeSeconds": 604800
+  },
+  {
+    "id": "kagoshima-weather",
+    "name": "鹿児島・奄美 天気概況",
+    "url": "https://www.data.jma.go.jp/developer/xml/feed/regular_l.xml",
+    "hosts": [
+      "www.data.jma.go.jp"
+    ],
+    "topics": [
+      "鹿児島",
+      "気象",
+      "防災"
+    ],
+    "intervalSeconds": 10800,
+    "freshSeconds": 21600,
+    "maxAgeSeconds": 86400,
+    "regionTerms": [
+      "鹿児島",
+      "奄美",
+      "種子島",
+      "屋久島",
+      "薩摩",
+      "大隅",
+      "十島",
+      "吐噶喇",
+      "トカラ"
+    ]
+  },
+  {
+    "id": "kagoshima-alert",
+    "name": "鹿児島・奄美 気象警報等",
+    "url": "https://www.data.jma.go.jp/developer/xml/feed/extra_l.xml",
+    "hosts": [
+      "www.data.jma.go.jp"
+    ],
+    "topics": [
+      "鹿児島",
+      "気象",
+      "防災"
+    ],
+    "intervalSeconds": 3600,
+    "freshSeconds": 7200,
+    "maxAgeSeconds": 21600,
+    "regionTerms": [
+      "鹿児島",
+      "奄美",
+      "種子島",
+      "屋久島",
+      "薩摩",
+      "大隅",
+      "十島",
+      "吐噶喇",
+      "トカラ"
+    ]
+  },
+  {
+    "id": "kagoshima-volcano",
+    "name": "鹿児島 火山・降灰情報",
+    "url": "https://www.data.jma.go.jp/developer/xml/feed/eqvol_l.xml",
+    "hosts": [
+      "www.data.jma.go.jp"
+    ],
+    "topics": [
+      "桜島",
+      "気象",
+      "防災"
+    ],
+    "intervalSeconds": 900,
+    "freshSeconds": 1800,
+    "maxAgeSeconds": 21600,
+    "regionTerms": [
+      "桜島",
+      "霧島山",
+      "薩摩硫黄島",
+      "口永良部島",
+      "諏訪之瀬島"
+    ],
+    "titleTerms": [
+      "火山",
+      "噴火",
+      "降灰"
+    ]
+  },
+  {
+    "id": "shinagawa-alert",
+    "name": "品川区向け 東京地方の気象情報",
+    "url": "https://www.data.jma.go.jp/developer/xml/feed/extra_l.xml",
+    "hosts": [
+      "www.data.jma.go.jp"
+    ],
+    "topics": [
+      "東京地方",
+      "気象",
+      "防災"
+    ],
+    "intervalSeconds": 3600,
+    "freshSeconds": 7200,
+    "maxAgeSeconds": 21600,
+    "regionTerms": [
+      "東京地方",
+      "品川"
+    ]
+  },
+  {
+    "id": "shinagawa-weather",
+    "name": "東京都の定時気象情報（品川区向け）",
+    "url": "https://www.data.jma.go.jp/developer/xml/feed/regular_l.xml",
+    "hosts": [
+      "www.data.jma.go.jp"
+    ],
+    "topics": [
+      "東京地方",
+      "気象",
+      "防災"
+    ],
+    "intervalSeconds": 10800,
+    "freshSeconds": 21600,
+    "maxAgeSeconds": 86400,
+    "regionTerms": [
+      "東京都"
+    ]
+  },
+  {
+    "id": "mingeikan-emergency",
+    "name": "日本民藝館 公式お知らせ",
+    "url": "https://mingeikan.or.jp/feed/",
+    "hosts": [
+      "mingeikan.or.jp"
+    ],
+    "format": "rss",
+    "topics": [
+      "緊急",
+      "休館",
+      "中止",
+      "製品安全",
+      "リコール"
+    ],
+    "intervalSeconds": 600,
+    "freshSeconds": 1800,
+    "maxAgeSeconds": 172800,
+    "monitorOnly": true
+  },
+  {
+    "id": "tobikan-emergency",
+    "name": "東京都美術館 公式お知らせ",
+    "url": "https://www.tobikan.jp/information/index.html",
+    "hosts": [
+      "www.tobikan.jp"
+    ],
+    "format": "museumHtml",
+    "topics": [
+      "緊急",
+      "休館",
+      "中止",
+      "製品安全",
+      "リコール"
+    ],
+    "intervalSeconds": 600,
+    "freshSeconds": 1800,
+    "maxAgeSeconds": 172800,
+    "monitorOnly": true
+  },
+  {
+    "id": "mot-emergency",
+    "name": "東京都現代美術館 公式お知らせ",
+    "url": "https://www.mot-art-museum.jp/news/",
+    "hosts": [
+      "www.mot-art-museum.jp"
+    ],
+    "format": "museumHtml",
+    "topics": [
+      "緊急",
+      "休館",
+      "中止",
+      "製品安全",
+      "リコール"
+    ],
+    "intervalSeconds": 600,
+    "freshSeconds": 1800,
+    "maxAgeSeconds": 172800,
+    "monitorOnly": true
+  },
+  {
+    "id": "caa-recall-emergency",
+    "name": "消費者庁 リコール情報",
+    "url": "https://www.recall.caa.go.jp/",
+    "hosts": [
+      "www.recall.caa.go.jp"
+    ],
+    "format": "recallHtml",
+    "topics": [
+      "緊急",
+      "休館",
+      "中止",
+      "製品安全",
+      "リコール"
+    ],
+    "intervalSeconds": 600,
+    "freshSeconds": 1800,
+    "maxAgeSeconds": 172800,
+    "monitorOnly": true
+  },
+  {
+    "id": "openlibrary-recent",
+    "name": "Open Library 最近の本",
+    "url": "https://openlibrary.org/search.json",
+    "format": "openLibrary",
+    "hosts": [
+      "openlibrary.org"
+    ],
+    "topics": [
+      "本",
+      "新刊",
+      "知識",
+      "科学",
+      "心理",
+      "哲学",
+      "技術"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 86400,
+    "maxAgeSeconds": 94867200
+  },
+  {
+    "id": "nasa-apod",
+    "name": "NASA 宇宙の日替わり解説",
+    "url": "https://science.nasa.gov/wp-json/wp/v2/apod-basic?per_page=8",
+    "format": "nasaApod",
+    "hosts": [
+      "science.nasa.gov"
+    ],
+    "topics": [
+      "宇宙",
+      "天文",
+      "NASA",
+      "星",
+      "科学"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 86400,
+    "maxAgeSeconds": 604800
+  },
+  {
+    "id": "discovery-europeana",
+    "name": "文化の標本室 公開API",
+    "url": "https://api.europeana.eu/sparql/",
+    "format": "knowledgeAPI",
+    "hosts": [
+      "www.europeana.eu"
+    ],
+    "topics": [
+      "文化",
+      "美術",
+      "デザイン",
+      "写真",
+      "服飾",
+      "工芸",
+      "歴史",
+      "Europeana"
+    ],
+    "personaIds": [
+      "9b2952d8-7ecc-5803-9efd-19411f95a0a8"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 43200,
+    "maxAgeSeconds": 172800
+  },
+  {
+    "id": "discovery-ndl",
+    "name": "新刊の余白 公開API",
+    "url": "https://ndlsearch.ndl.go.jp/api/sru",
+    "format": "knowledgeAPI",
+    "hosts": [
+      "ndlsearch.ndl.go.jp"
+    ],
+    "topics": [
+      "図書",
+      "本",
+      "新刊",
+      "読書",
+      "文学",
+      "文化",
+      "科学",
+      "哲学",
+      "歴史",
+      "デザイン"
+    ],
+    "personaIds": [
+      "2245d0e0-0f86-5e44-9478-b9ce3c6a3c9e"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 43200,
+    "maxAgeSeconds": 15897600
+  },
+  {
+    "id": "discovery-musicbrainz",
+    "name": "音楽の系譜 公開API",
+    "url": "https://musicbrainz.org/ws/2/release-group/",
+    "format": "knowledgeAPI",
+    "hosts": [
+      "musicbrainz.org"
+    ],
+    "topics": [
+      "音楽",
+      "アルバム",
+      "作品",
+      "ジャズ",
+      "クラシック",
+      "電子音楽",
+      "フォーク",
+      "ロック",
+      "MusicBrainz"
+    ],
+    "personaIds": [
+      "6d05995e-634e-54d3-aa29-bc3a766a4bee"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 43200,
+    "maxAgeSeconds": 31622400
+  },
+  {
+    "id": "discovery-openalex",
+    "name": "研究の窓 公開API",
+    "url": "https://api.openalex.org/works",
+    "format": "knowledgeAPI",
+    "hosts": [
+      "openalex.org"
+    ],
+    "topics": [
+      "研究",
+      "論文",
+      "科学",
+      "学習",
+      "記憶",
+      "音楽",
+      "創造性",
+      "デザイン",
+      "文化",
+      "OpenAlex"
+    ],
+    "personaIds": [
+      "187eb56c-62f9-5cc5-a6b0-93ef0d2b5683"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 43200,
+    "maxAgeSeconds": 7862400
+  },
+  {
+    "id": "open-data-chicago",
+    "name": "絵画の読解室 公開API",
+    "url": "https://www.artic.edu/",
+    "format": "openData",
+    "hosts": [
+      "www.artic.edu",
+      "artic.edu"
+    ],
+    "topics": [
+      "美術",
+      "絵画",
+      "技法",
+      "構図",
+      "シカゴ"
+    ],
+    "personaIds": [
+      "526095ba-ec8c-500a-82bc-4921d36f5495"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 86400,
+    "maxAgeSeconds": 172800
+  },
+  {
+    "id": "open-data-cleveland",
+    "name": "工芸と美の来歴 公開API",
+    "url": "https://www.clevelandart.org/",
+    "format": "openData",
+    "hosts": [
+      "www.clevelandart.org",
+      "clevelandart.org"
+    ],
+    "topics": [
+      "美術",
+      "工芸",
+      "日本美術",
+      "文化",
+      "技法",
+      "クリーブランド"
+    ],
+    "personaIds": [
+      "087e9d00-ede3-5c03-8d10-4b5613c7eca2"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 86400,
+    "maxAgeSeconds": 172800
+  },
+  {
+    "id": "open-data-arxiv",
+    "name": "数理とAIの前線 公開API",
+    "url": "https://arxiv.org/",
+    "format": "openData",
+    "hosts": [
+      "arxiv.org"
+    ],
+    "topics": [
+      "AI",
+      "数学",
+      "物理",
+      "研究",
+      "論文",
+      "arXiv"
+    ],
+    "personaIds": [
+      "e21d3b93-5888-5e3c-a90e-40228e6b054b"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 86400,
+    "maxAgeSeconds": 172800
+  },
+  {
+    "id": "open-data-europepmc",
+    "name": "生命研究の手帖 公開API",
+    "url": "https://europepmc.org/",
+    "format": "openData",
+    "hosts": [
+      "europepmc.org"
+    ],
+    "topics": [
+      "生命",
+      "科学",
+      "研究",
+      "記憶",
+      "生物",
+      "医学"
+    ],
+    "personaIds": [
+      "8fa0c965-f896-523e-8d2b-7a2edfc79fc4"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 86400,
+    "maxAgeSeconds": 172800
+  },
+  {
+    "id": "open-data-nasa",
+    "name": "宇宙探査の記録室 公開API",
+    "url": "https://images.nasa.gov/",
+    "format": "openData",
+    "hosts": [
+      "images.nasa.gov"
+    ],
+    "topics": [
+      "宇宙",
+      "天文",
+      "探査",
+      "NASA",
+      "星"
+    ],
+    "personaIds": [
+      "64e95daf-bc40-55f5-9d65-4c48c516f4af"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 86400,
+    "maxAgeSeconds": 172800
+  },
+  {
+    "id": "open-data-loc",
+    "name": "地図と記憶の書庫 公開API",
+    "url": "https://www.loc.gov/",
+    "format": "openData",
+    "hosts": [
+      "www.loc.gov",
+      "loc.gov"
+    ],
+    "topics": [
+      "歴史",
+      "地図",
+      "写真",
+      "都市",
+      "文化",
+      "資料"
+    ],
+    "personaIds": [
+      "700a4cb8-65d8-5231-a80a-a55df14fd5b4"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 86400,
+    "maxAgeSeconds": 172800
+  },
+  {
+    "id": "open-data-worldbank",
+    "name": "世界を読む統計室 公開API",
+    "url": "https://data.worldbank.org/",
+    "format": "openData",
+    "hosts": [
+      "data.worldbank.org"
+    ],
+    "topics": [
+      "統計",
+      "世界",
+      "人口",
+      "社会",
+      "経済",
+      "教育"
+    ],
+    "personaIds": [
+      "8e4480a9-97c2-5a9e-bc72-341eb0d0666e"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 86400,
+    "maxAgeSeconds": 172800
+  },
+  {
+    "id": "open-data-estat",
+    "name": "日本の暮らし統計 公開API",
+    "url": "https://www.e-stat.go.jp/",
+    "format": "openData",
+    "hosts": [
+      "www.e-stat.go.jp"
+    ],
+    "topics": [
+      "日本",
+      "統計",
+      "人口",
+      "家計",
+      "労働",
+      "暮らし"
+    ],
+    "personaIds": [
+      "dd418677-a343-5600-b97f-9e1f23121348"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 86400,
+    "maxAgeSeconds": 172800,
+    "disabled": true,
+    "pauseReason": "e-Stat appID未登録"
+  },
+  {
+    "id": "open-data-gbif",
+    "name": "生きものの記録帖 公開API",
+    "url": "https://www.gbif.org/",
+    "format": "openData",
+    "hosts": [
+      "www.gbif.org"
+    ],
+    "topics": [
+      "自然",
+      "生物",
+      "分布",
+      "観察",
+      "標本",
+      "日本"
+    ],
+    "personaIds": [
+      "ad863d3e-f2ea-5e97-a5a1-892b0f422173"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 86400,
+    "maxAgeSeconds": 172800
+  },
+  {
+    "id": "open-data-nobel",
+    "name": "発見の系譜 公開API",
+    "url": "https://www.nobelprize.org/",
+    "format": "openData",
+    "hosts": [
+      "www.nobelprize.org"
+    ],
+    "topics": [
+      "科学",
+      "発見",
+      "歴史",
+      "ノーベル",
+      "文学",
+      "経済"
+    ],
+    "personaIds": [
+      "0831fe38-8563-5b63-9c63-ac86349162a8"
+    ],
+    "intervalSeconds": 21600,
+    "freshSeconds": 86400,
+    "maxAgeSeconds": 172800
+  }
+]

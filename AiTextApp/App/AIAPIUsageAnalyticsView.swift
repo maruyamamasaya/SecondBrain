@@ -11,7 +11,7 @@ struct AIAPIUsageAnalyticsView: View {
             }
             .pickerStyle(.segmented)
 
-            if let value = store.aiUsageAnalytics {
+            if let value = store.aiUsageAnalytics, value.period == period {
                 Section("概要") {
                     LabeledContent("今日のAPI呼び出し", value: value.todayCallCount.formatted())
                     LabeledContent("今週のAPI呼び出し", value: value.sevenDayCallCount.formatted())
@@ -27,12 +27,27 @@ struct AIAPIUsageAnalyticsView: View {
                         if value.tokenizedCallCount > 0 { Text("Token実測値は一部のCallだけのため、合計には混在させていません。").font(.caption).foregroundStyle(.secondary) }
                     }
                     LabeledContent("平均応答時間", value: value.averageLatencyMilliseconds.map { String(format: "%.1f秒", Double($0) / 1_000) } ?? "利用不可")
-                    LabeledContent("料金", value: "不明")
+                }
+                Section("OpenAIの利用と概算料金") {
+                    LabeledContent("呼び出し", value: "\(value.openAICallCount.formatted()) / \(value.callCount.formatted()) 回")
+                    LabeledContent("全AI呼び出しに占める割合", value: value.openAICallShare?.formatted(.percent.precision(.fractionLength(1))) ?? "—")
+                    if let estimate = value.openAIEstimatedUSD {
+                        LabeledContent("概算料金", value: estimate.formatted(.currency(code: "USD").precision(.fractionLength(2...6))))
+                        Text("算出対象はOpenAIの \(value.openAIPricedCallCount.formatted()) / \(value.openAICallCount.formatted()) 回です。実測トークンに通常単価を適用し、キャッシュ割引やAPIクレジット適用前の金額を表示します。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("概算料金は、対応モデルの実測トークンが記録されると表示します。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Link("OpenAIで実際の使用量を確認", destination: URL(string: "https://platform.openai.com/usage")!)
+                    Link("クレジット残高を確認", destination: URL(string: "https://platform.openai.com/settings/organization/billing/overview")!)
                 }
                 countSection("機能別", values: value.byFeature)
-                if !value.byPersona.isEmpty { countSection("ペルソナ別", values: value.byPersona) }
+                if !value.byPersona.isEmpty { countSection("AI別", values: value.byPersona) }
                 countSection("プロバイダー／モデル別", values: value.byModel)
-                Section("外部ブレイン") {
+                Section("参照資料の利用") {
                     LabeledContent("使用", value: "\(value.externalBrainCallCount) / \(value.callCount) 回")
                     LabeledContent("使用率", value: value.externalBrainRate.formatted(.percent.precision(.fractionLength(1))))
                     LabeledContent("平均取得", value: value.averageRetrievedChunkCount.map { String(format: "%.1f 件", $0) } ?? "利用なし")
@@ -49,7 +64,13 @@ struct AIAPIUsageAnalyticsView: View {
                     }
                 }
             } else if store.isLoadingAIUsageAnalytics { ProgressView() }
-            else { Label("利用履歴がありません", systemImage: "waveform.path.ecg").foregroundStyle(.secondary) }
+            else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("この期間の使用状況を表示できません。", systemImage: "waveform.path.ecg")
+                        .foregroundStyle(.secondary)
+                    Button("再取得") { store.loadAIUsageAnalytics(period: period) }
+                }
+            }
         }
         .navigationTitle("AI使用状況")
         .navigationBarTitleDisplayMode(.inline)

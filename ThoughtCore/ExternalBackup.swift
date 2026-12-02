@@ -50,6 +50,7 @@ public enum ExternalBackupError: Error, LocalizedError, Equatable {
     case invalidSQLite(String)
     case unsupportedSchema(Int32)
     case noPendingRestore
+    case recoveryRequired
     case fileOperation(String)
 
     public var errorDescription: String? {
@@ -65,12 +66,14 @@ public enum ExternalBackupError: Error, LocalizedError, Equatable {
         case .invalidSQLite(let message): "SQLiteバックアップが不正です: \(message)"
         case .unsupportedSchema(let version): "未対応のSQLite schemaです（v\(version)）。"
         case .noPendingRestore: "適用待ちのRestoreがありません。"
+        case .recoveryRequired: "前回のバックアップ操作の退避データが残っています。ファイルを削除せず、保存先の復旧状況を確認してください。"
         case .fileOperation(let message): "バックアップファイル操作に失敗しました: \(message)"
         }
     }
 }
 
 public final class ExternalBackupService: @unchecked Sendable {
+    private static let creationLock = NSLock()
     public static let databaseFileName = "thought-timeline.sqlite3"
     public static let manifestFileName = "manifest.json"
     public static let formatVersion = 1
@@ -92,6 +95,9 @@ public final class ExternalBackupService: @unchecked Sendable {
 
     @discardableResult
     public func createBackup(in selectedFolder: URL) throws -> BackupManifest {
+        // 複数scene／保存領域から同じ保存先の世代を同時に回転しない。
+        Self.creationLock.lock()
+        defer { Self.creationLock.unlock() }
         guard selectedFolder.isFileURL else { throw ExternalBackupError.inaccessibleDestination }
         let root = selectedFolder.appendingPathComponent("AiText Backup", isDirectory: true)
         let transaction = root.appendingPathComponent(".new-\(UUID().uuidString)", isDirectory: true)
@@ -99,6 +105,10 @@ public final class ExternalBackupService: @unchecked Sendable {
         do {
             try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
             try rejectSymbolicLink(root)
+            let leftovers = try fileManager.contentsOfDirectory(atPath: root.path)
+            guard !leftovers.contains(where: { $0.hasPrefix(".saved-latest-") || $0.hasPrefix(".saved-previous-") }) else {
+                throw ExternalBackupError.recoveryRequired
+            }
             try fileManager.createDirectory(at: transaction, withIntermediateDirectories: false)
             try repository.createSnapshot(at: databaseURL)
             let inspected = try Self.inspectSQLite(at: databaseURL)
@@ -118,7 +128,7 @@ public final class ExternalBackupService: @unchecked Sendable {
             try rotate(transaction: transaction, root: root)
             return manifest
         } catch let error as ExternalBackupError {
-            try? fileManager.removeItem(at: transaction)
+            if error != .recoveryRequired { try? fileManager.removeItem(at: transaction) }
             throw error
         } catch {
             try? fileManager.removeItem(at: transaction)
@@ -132,6 +142,7 @@ public final class ExternalBackupService: @unchecked Sendable {
         try rejectSymbolicLinkStatic(generation, fileManager: fileManager)
         let manifestURL = generation.appendingPathComponent(manifestFileName)
         try rejectSymbolicLinkStatic(manifestURL, fileManager: fileManager)
+        guard try fileSize(at: manifestURL, fileManager: fileManager) <= 64 * 1024 else { throw ExternalBackupError.invalidManifest }
         let manifest: BackupManifest
         do {
             let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
@@ -148,7 +159,7 @@ public final class ExternalBackupService: @unchecked Sendable {
         guard size > 0, size == manifest.databaseFileSize, size == manifest.files[0].size else { throw ExternalBackupError.sizeMismatch }
         if let expected = manifest.files[0].sha256, try sha256(at: databaseURL) != expected { throw ExternalBackupError.checksumMismatch }
         let schema = try inspectSQLite(at: databaseURL)
-        guard schema == manifest.sqliteUserVersion, schema <= maximumSchemaVersion else { throw ExternalBackupError.unsupportedSchema(schema) }
+        guard schema > 0, schema == manifest.sqliteUserVersion, schema <= maximumSchemaVersion else { throw ExternalBackupError.unsupportedSchema(schema) }
         return manifest
     }
 
@@ -168,18 +179,30 @@ public final class ExternalBackupService: @unchecked Sendable {
             if latestWasMoved { try fileManager.moveItem(at: savedLatest, to: previous) }
             try? fileManager.removeItem(at: savedPrevious)
         } catch {
-            if newLatestInstalled { try? fileManager.removeItem(at: latest) }
-            if latestWasMoved { try? fileManager.moveItem(at: savedLatest, to: latest) }
-            if fileManager.fileExists(atPath: savedPrevious.path), !fileManager.fileExists(atPath: previous.path) {
-                try? fileManager.moveItem(at: savedPrevious, to: previous)
+            var recoveryFailed = false
+            if newLatestInstalled {
+                // 巻き戻しに失敗しても、新しく作ったsnapshotを削除しない。
+                do { try fileManager.moveItem(at: latest, to: transaction) }
+                catch { recoveryFailed = true }
             }
+            if latestWasMoved {
+                do { try fileManager.moveItem(at: savedLatest, to: latest) }
+                catch { recoveryFailed = true }
+            }
+            if fileManager.fileExists(atPath: savedPrevious.path), !fileManager.fileExists(atPath: previous.path) {
+                do { try fileManager.moveItem(at: savedPrevious, to: previous) }
+                catch { recoveryFailed = true }
+            }
+            if recoveryFailed { throw ExternalBackupError.recoveryRequired }
             throw error
         }
     }
 
     private func rejectSymbolicLink(_ url: URL) throws { try Self.rejectSymbolicLinkStatic(url, fileManager: fileManager) }
     private static func rejectSymbolicLinkStatic(_ url: URL, fileManager: FileManager) throws {
-        if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true { throw ExternalBackupError.symbolicLink }
+        let attributes = try fileManager.attributesOfItem(atPath: url.path)
+        guard let type = attributes[.type] as? FileAttributeType else { throw ExternalBackupError.unsafePath }
+        if type == .typeSymbolicLink { throw ExternalBackupError.symbolicLink }
     }
     private static func isSafeSingleComponent(_ value: String) -> Bool {
         !value.isEmpty && value != "." && value != ".." && !value.contains("/") && !value.contains("\\") && URL(fileURLWithPath: value).lastPathComponent == value
@@ -224,22 +247,44 @@ public enum RestoreCoordinator {
     public static let pendingDirectoryName = "RestorePending"
     private static let markerName = "restore-pending.json"
 
+    private static func itemExists(_ url: URL, fileManager: FileManager) throws -> Bool {
+        do { _ = try fileManager.attributesOfItem(atPath: url.path); return true }
+        catch {
+            let failure = error as NSError
+            guard failure.domain == NSCocoaErrorDomain,
+                  failure.code == CocoaError.Code.fileNoSuchFile.rawValue || failure.code == CocoaError.Code.fileReadNoSuchFile.rawValue else { throw error }
+            return false
+        }
+    }
+
     public static func stageRestore(from generation: URL, applicationSupportDirectory: URL,
+                                    expectedManifest: BackupManifest? = nil,
                                     fileManager: FileManager = .default) throws -> BackupManifest {
         let manifest = try ExternalBackupService.validateBackup(at: generation, maximumSchemaVersion: SQLiteThoughtRepository.schemaVersion, fileManager: fileManager)
+        if let expectedManifest, manifest != expectedManifest {
+            throw ExternalBackupError.fileOperation("確認後にバックアップの内容が変わりました。選択し直して内容を確認してください。")
+        }
         let pending = applicationSupportDirectory.appendingPathComponent(pendingDirectoryName, isDirectory: true)
-        let candidate = pending.appendingPathComponent("candidate", isDirectory: true)
         let staging = applicationSupportDirectory.appendingPathComponent(".restore-stage-\(UUID().uuidString)", isDirectory: true)
+        let candidate = staging.appendingPathComponent("candidate", isDirectory: true)
+        // 準備済み・中断した復元候補を、新しい選択や書込失敗で失わない。
+        if try itemExists(pending, fileManager: fileManager) {
+            throw ExternalBackupError.fileOperation("前回の復元準備が残っています。アプリを再起動し、復元の適用状況を確認してください。復元候補は削除していません。")
+        }
         do {
             try fileManager.createDirectory(at: applicationSupportDirectory, withIntermediateDirectories: true)
             try fileManager.createDirectory(at: staging, withIntermediateDirectories: false)
-            try fileManager.copyItem(at: generation.appendingPathComponent(ExternalBackupService.databaseFileName), to: staging.appendingPathComponent(ExternalBackupService.databaseFileName))
-            try fileManager.copyItem(at: generation.appendingPathComponent(ExternalBackupService.manifestFileName), to: staging.appendingPathComponent(ExternalBackupService.manifestFileName))
-            _ = try ExternalBackupService.validateBackup(at: staging, maximumSchemaVersion: SQLiteThoughtRepository.schemaVersion, fileManager: fileManager)
-            if fileManager.fileExists(atPath: pending.path) { try fileManager.removeItem(at: pending) }
-            try fileManager.createDirectory(at: pending, withIntermediateDirectories: false)
-            try fileManager.moveItem(at: staging, to: candidate)
-            try Data("pending".utf8).write(to: pending.appendingPathComponent(markerName), options: .atomic)
+            try fileManager.createDirectory(at: candidate, withIntermediateDirectories: false)
+            try fileManager.copyItem(at: generation.appendingPathComponent(ExternalBackupService.databaseFileName), to: candidate.appendingPathComponent(ExternalBackupService.databaseFileName))
+            try fileManager.copyItem(at: generation.appendingPathComponent(ExternalBackupService.manifestFileName), to: candidate.appendingPathComponent(ExternalBackupService.manifestFileName))
+            let copiedManifest = try ExternalBackupService.validateBackup(at: candidate, maximumSchemaVersion: SQLiteThoughtRepository.schemaVersion, fileManager: fileManager)
+            guard copiedManifest == manifest else {
+                throw ExternalBackupError.fileOperation("準備中にバックアップの内容が変わりました。選択し直して内容を確認してください。")
+            }
+            try Data("pending".utf8).write(to: staging.appendingPathComponent(markerName), options: .atomic)
+            // 同じ親フォルダで、検証済み候補とmarkerをまとめて公開する。
+            // 別の準備が先に確定していたらmoveが失敗し、先行候補はそのまま残る。
+            try fileManager.moveItem(at: staging, to: pending)
             return manifest
         } catch {
             try? fileManager.removeItem(at: staging)
@@ -250,8 +295,28 @@ public enum RestoreCoordinator {
     @discardableResult
     public static func applyPendingRestoreIfNeeded(databaseURL: URL, applicationSupportDirectory: URL,
                                                    fileManager: FileManager = .default) throws -> Bool {
+        // Never discard recovery files left by an interrupted restore, even if its marker is gone.
+        for index in 0..<3 {
+            let rollback = databaseURL.deletingLastPathComponent().appendingPathComponent(".restore-rollback-\(index)")
+            let exists: Bool
+            do {
+                _ = try fileManager.attributesOfItem(atPath: rollback.path)
+                exists = true
+            } catch {
+                let failure = error as NSError
+                guard failure.domain == NSCocoaErrorDomain,
+                      failure.code == CocoaError.Code.fileNoSuchFile.rawValue || failure.code == CocoaError.Code.fileReadNoSuchFile.rawValue else { throw error }
+                exists = false
+            }
+            if exists {
+                throw ExternalBackupError.fileOperation("前回の復元の退避データが残っています。データを削除せず、復旧状況を確認してください。")
+            }
+        }
         let pending = applicationSupportDirectory.appendingPathComponent(pendingDirectoryName, isDirectory: true)
-        guard fileManager.fileExists(atPath: pending.appendingPathComponent(markerName).path) else { return false }
+        guard try itemExists(pending.appendingPathComponent(markerName), fileManager: fileManager) else {
+            if try itemExists(pending, fileManager: fileManager) { throw ExternalBackupError.recoveryRequired }
+            return false
+        }
         let candidate = pending.appendingPathComponent("candidate", isDirectory: true)
         _ = try ExternalBackupService.validateBackup(at: candidate, maximumSchemaVersion: SQLiteThoughtRepository.schemaVersion, fileManager: fileManager)
         let incoming = candidate.appendingPathComponent(ExternalBackupService.databaseFileName)
@@ -259,8 +324,8 @@ public enum RestoreCoordinator {
         let rollbackFiles = canonicalFiles.enumerated().map { index, _ in
             databaseURL.deletingLastPathComponent().appendingPathComponent(".restore-rollback-\(index)")
         }
-        for url in rollbackFiles { try? fileManager.removeItem(at: url) }
         var movedIndexes: [Int] = []
+        var installedIncoming = false
         do {
             try fileManager.createDirectory(at: databaseURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             for (index, url) in canonicalFiles.enumerated() where fileManager.fileExists(atPath: url.path) {
@@ -268,13 +333,20 @@ public enum RestoreCoordinator {
                 movedIndexes.append(index)
             }
             try fileManager.moveItem(at: incoming, to: databaseURL)
+            installedIncoming = true
             let installedSchema = try ExternalBackupService.inspectSQLite(at: databaseURL)
             guard installedSchema <= SQLiteThoughtRepository.schemaVersion else { throw ExternalBackupError.unsupportedSchema(installedSchema) }
+            // Removing the marker commits the restore. Cleanup failures after this point
+            // must never delete the installed database or attempt a rollback already cleaned up.
+            try fileManager.removeItem(at: pending.appendingPathComponent(markerName))
             for url in rollbackFiles { try? fileManager.removeItem(at: url) }
-            try fileManager.removeItem(at: pending)
+            try? fileManager.removeItem(at: pending)
             return true
         } catch {
-            try? fileManager.removeItem(at: databaseURL)
+            if installedIncoming, fileManager.fileExists(atPath: databaseURL.path) {
+                // Preserve the candidate for retry; do not delete it on a failed installation.
+                try? fileManager.moveItem(at: databaseURL, to: incoming)
+            }
             for index in movedIndexes where fileManager.fileExists(atPath: rollbackFiles[index].path) {
                 try? fileManager.moveItem(at: rollbackFiles[index], to: canonicalFiles[index])
             }

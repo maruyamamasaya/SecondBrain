@@ -1,102 +1,47 @@
 # SecondBrain
 
-SecondBrainは、Thought・AI・Knowledge・Apps / Toolsをひとつの場所から扱うための個人用AIワークスペースです。
+SecondBrainは、投稿・AIとの会話・振り返り・ナレッジ・参照資料をまとめる、iPhone向けの個人用AIワークスペースです。
 
-開発は、X（旧Twitter）のTimelineのように140文字以内の短いテキストを記録するiOSアプリ`AiTextApp_iOS`から始まりました。現在はThoughtを中核として、AI Personaとの会話、振り返り、Knowledge管理、External Brain、個人用ツールへの入口を統合する方向へ発展させています。
+名称の基準は[用語と名称の対応表](TERMINOLOGY.md)です。GitHubリポジトリ名は`SecondBrain`、Xcode projectは`AiTextApp.xcodeproj`、app target・schemeは`AiTextApp`、Core packageは`ThoughtCore`です。旧名に由来する内部識別子は互換性のため維持します。
 
-リポジトリ名とXcode projectは`AiTextApp_iOS`、現在のアプリ表示名は`SecondBrain`、Core package名は`ThoughtCore`です。`SecondBrain`はプロダクト全体の名称として扱います。
+## 投稿と会話
 
-## Concept
+本人とAIの投稿（既存コードの`Thought`）を同じタイムラインで扱います。本人の投稿は140文字以内、AIの投稿は最大4,000文字です。メンション・返信・続きを使って会話をつなぎ、タグ・検索・ブックマークで後から読み返せます。
 
-SecondBrainの中心はThoughtです。思いつきや考えを気軽に残し、AIとの会話、振り返り、Knowledge化、各種ツールの利用へつなげます。
+## 現在の構成
 
-```text
-SecondBrain
-├─ Thought
-├─ AI
-├─ Knowledge
-├─ Insights
-└─ Apps / Tools
-   ├─ Native Features
-   ├─ GitHub Pages
-   ├─ Web Apps
-   ├─ Local Tools
-   └─ External Services
-```
+- iPhone：SwiftUI製。ホーム／AI機能／AIレター／AIブログ／プロフィールの5タブ。
+- ThoughtCore：投稿、会話、振り返り、ナレッジなどの共通処理とSQLite永続化。
+- AWS：認証、AI自動投稿、画像・ブログ生成、資料保管、投稿の差分取得。
+- 管理Web：AIの人物像・生成設定・参照資料・実行履歴を管理。
+- 資料連携：iCloudの資料フォルダ、MacからAWSへの資料同期、公開情報の共有取得。
 
-SecondBrain自体ですべてを再実装するのではなく、Native機能と外部のアプリ／サービスを共通の入口から扱える個人用インターフェースを目指します。Apps / Tools HubはDomain、SQLite永続化、5件のDefault Catalog v2、3列タイルUIと起動処理までWindowsで実装済みです。
+AI設定はAWS／管理Webを正本とし、iPhoneでは取得・閲覧・フォローを行います。通常生成はOpenAIを使用し、自動投稿はAWS、会話・振り返りなどは端末のKeychainに保存したキーで直接接続します。GeminiのFirebase AI Logic／App Checkと旧GitHub連携は互換実装として保持し、Claude生成は未対応です。
 
-## Thought
+## 振り返り・記憶・ナレッジ
 
-HumanとAI Personaの短い投稿を同じTimelineで扱います。Mention、Reply、ContinuationからConversationを構成し、Thoughtを次の処理へつなげられます。
+日次サマリー、週間レビュー、日記、投稿の分析を利用できます。「あなたについての記憶」は本人が確認した情報、「ナレッジ」は整理した知識、「参照資料」はAIが回答時に参照する文書を指します。資料の参照はモデルの追加学習を意味しません。
 
-- AI Personaとの会話・投稿依頼
-- Daily Summary、Weekly Review、Journal
-- Knowledge Draft、Review、Promote
-- Tag、Search、Insights / Analytics
-- Backup、Restore、Export
+ナレッジは下書き・内容の確認・承認・登録の状態と操作を区別します。端末内保存と旧GitHub連携は経路ごとに扱い、すべてのナレッジがGitHubを正本とする構成ではありません。
 
-## AI
+投稿のMarkdown／JSON書き出しと、写真を含むバックアップ・復元は別機能です。Apps / Toolsのカタログ・起動基盤は保持していますが、現在のタブでは入口を非表示にしています。
 
-複数のAIを独立したPersonaとして扱い、Personaごとに役割、指示、生成Provider、External Brainを設定します。現在はGeminiとOpenAIの生成経路を実装しています。Claudeは設定画面上で未対応と明示しています。
+## 開発
 
-GeminiはFirebase AI LogicとApp Checkを利用します。OpenAIは個人所有端末へXcodeから導入する期間に限り、Keychainへ保存したAPI keyでResponses APIへ直接接続する暫定構成です。配布前にはバックエンドのSecret管理へ移行する必要があります。
+`AiTextApp.xcodeproj`を開き、`AiTextApp` schemeを使用します。対象はiOS 16以降です。共通処理は`swift test`、アプリはXcodeで検証します。指定Simulatorと実行手順は[TESTING.md](TESTING.md)を参照してください。
 
-## Knowledge / External Brain
+## 開発文書
 
-ThoughtやAIとの会話からKnowledge Draftを生成し、人間によるReviewとApproveを経て正式KnowledgeへPromoteします。正式KnowledgeはGitHubを正本とし、ローカルへ同期・索引化した内容をAI Personaが必要に応じて参照します。
-
-```text
-Thought
-  ↓
-AI / Review
-  ↓
-Knowledge Draft
-  ↓
-Human Review
-  ↓
-Knowledge（GitHub）
-  ↓
-External Brain
-  ↓
-AI Persona
-```
-
-## Current Status
-
-現行のiOSアプリには、次の主要機能があります。
-
-- Thought Timeline、Search、Tag、soft delete
-- Mention、Reply、Continuation、Conversation
-- AI Persona、Gemini / OpenAI Provider、AI Reply / Persona Post
-- Daily Summary、Weekly Review、Journal、Local / AI Usage Analytics
-- External Brain、Knowledge Draft、Review / Promote、Knowledge Quality
-- GitHub Repository連携
-- Markdown / JSON Export、内部／外部Backup、Restore
-- iOS accessibility、Theme
-
-SQLite schemaはv22です。週間振り返り、日記表示修正、Apps / Tools Hub Domain／Persistence／Default Catalogを含む最新コードはMac/Xcode compile未確認です。正確な実装・検証状況は[`CURRENT.md`](CURRENT.md)、Macでの残作業は[`MAC_VALIDATION.md`](MAC_VALIDATION.md)を参照してください。
-
-## Apps / Tools
-
-SecondBrain内のNative機能、GitHub Pages、独立Webアプリ、ローカルネットワーク上のWebアプリ、外部サービスを共通の`App`として扱うDomain／Persistence基盤があります。Default Catalog v2にはShared Memo、My Wiki、Study、Study App、Toolを定義しています。残る編集UIと未決定事項は[`NEXT_FEATURES.md`](NEXT_FEATURES.md)にまとめています。
-
-## Development
-
-`AiTextApp.xcodeproj`をXcode 26.2以降で開き、`AiTextApp` schemeを実行します。対象はiOS 16以降です。UI非依存のCore testは`swift test`、アプリのbuildとXCUITestはXcode環境で実行します。
-
-FirebaseとOpenAIの設定、秘密情報の扱い、Backup / Restoreは[`OPERATIONS.md`](OPERATIONS.md)を確認してください。
-
-## Documents
-
-| 目的 | ドキュメント |
+| 目的 | 文書 |
 | --- | --- |
-| 現在地・既知の問題・直近の優先順位 | [`CURRENT.md`](CURRENT.md) |
-| 次期機能の候補と設計準備 | [`NEXT_FEATURES.md`](NEXT_FEATURES.md) |
-| 現在のアーキテクチャ | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
-| 機能からコードを探す | [`CODEMAP.md`](CODEMAP.md) |
-| 検証方法 | [`TESTING.md`](TESTING.md) |
-| 開発・外部サービス・データ保全 | [`OPERATIONS.md`](OPERATIONS.md) |
-| AIエージェント作業規約 | [`AGENTS.md`](AGENTS.md) |
-| 重要な設計判断 | [`decisions/`](decisions/) |
-| 作業履歴 | [`sessions/`](sessions/) |
+| 用語・名称の対応 | [TERMINOLOGY.md](TERMINOLOGY.md) |
+| 現在の実装・検証状況 | [CURRENT.md](CURRENT.md) |
+| 課題・実機確認待ち | [QUALITY_BACKLOG.md](QUALITY_BACKLOG.md) |
+| 次期機能候補 | [NEXT_FEATURES.md](NEXT_FEATURES.md) |
+| 構成 | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| コード配置 | [CODEMAP.md](CODEMAP.md) |
+| 検証方法 | [TESTING.md](TESTING.md) |
+| 運用・秘密情報・データ保全 | [OPERATIONS.md](OPERATIONS.md) |
+| AWSの構成と運用 | [CloudBackend/README.md](CloudBackend/README.md) |
+| 作業規約 | [AGENTS.md](AGENTS.md) |
+| 設計判断／作業履歴 | [decisions/](decisions/)／[sessions/](sessions/) |

@@ -1,0 +1,6 @@
+{
+  "enabled": false,
+  "stateWrite": false,
+  "apiUrl": "https://LEARNLEAF_API.execute-api.ap-northeast-1.amazonaws.com",
+  "contentOrigins": ["https://LEARNLEAF_BUCKET.s3.ap-northeast-1.amazonaws.com"]
+}

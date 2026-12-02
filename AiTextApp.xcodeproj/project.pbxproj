@@ -7,10 +7,16 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A831801DB9E34AC99919D7C1 /* ThoughtDatabaseStartup.swift in Sources */ = {isa = PBXBuildFile; fileRef = A831801DB9E34AC99919D7C2 /* ThoughtDatabaseStartup.swift */; };
+		C731801DB9E34AC99919E8D1 /* UserProfileStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C731801DB9E34AC99919E8D2 /* UserProfileStorage.swift */; };
+		A831801DB9E34AC99919D6B1 /* AIBlogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A831801DB9E34AC99919D6B2 /* AIBlogView.swift */; };
+		A831801DB9E34AC99919D6A1 /* AIInputBudgetNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = A831801DB9E34AC99919D6A2 /* AIInputBudgetNotice.swift */; };
 		A10000000000000000000001 /* AiTextApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* AiTextApp.swift */; };
 		A10000000000000000000002 /* ThoughtStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* ThoughtStore.swift */; };
 		A10000000000000000000003 /* TimelineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* TimelineView.swift */; };
 		A10000000000000000000004 /* Thought.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000004 /* Thought.swift */; };
+				CE90328ED970A4199E815401 /* MioManagement.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE90328ED970A4199E815402 /* MioManagement.swift */; };
+				DE90328ED970A4199E815401 /* MioDirectManagementClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE90328ED970A4199E815402 /* MioDirectManagementClient.swift */; };
 		A10000000000000000000005 /* ThoughtDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000005 /* ThoughtDraft.swift */; };
 		A10000000000000000000006 /* ThoughtRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* ThoughtRepository.swift */; };
 		A10000000000000000000007 /* ThoughtTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000007 /* ThoughtTimeline.swift */; };
@@ -38,6 +44,7 @@
 		A1D000000000000000000002 /* DailySummaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2D000000000000000000002 /* DailySummaryView.swift */; };
 		F11000000000000000000001 /* ExternalBrain.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000001 /* ExternalBrain.swift */; };
 		F10000000000000000000002 /* ExternalBrainManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000002 /* ExternalBrainManager.swift */; };
+		F10000000000000000000009 /* LocalKnowledgeLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000009 /* LocalKnowledgeLibrary.swift */; };
 		G10000000000000000000001 /* AIAPIUsage.swift in Sources */ = {isa = PBXBuildFile; fileRef = G20000000000000000000001 /* AIAPIUsage.swift */; };
 		G10000000000000000000002 /* AIAPIUsageAnalyticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = G20000000000000000000002 /* AIAPIUsageAnalyticsView.swift */; };
 		H10000000000000000000001 /* OpenAIReviewSummaryClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = H20000000000000000000001 /* OpenAIReviewSummaryClient.swift */; };
@@ -45,6 +52,10 @@
 		E1A000000000000000000002 /* WeeklyReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2A000000000000000000002 /* WeeklyReviewView.swift */; };
 		E1B000000000000000000001 /* SecondBrainApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2B000000000000000000001 /* SecondBrainApp.swift */; };
 		E1B000000000000000000002 /* SecondBrainAppsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2B000000000000000000002 /* SecondBrainAppsView.swift */; };
+		2F2FD66DDAF948A2E9FD244C /* CloudConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3448070E962996D6DD8EF9CA /* CloudConnection.swift */; };
+		69519CE318EEF186B6483409 /* CloudSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2B46FC6E2726560621ED19A /* CloudSettingsView.swift */; };
+		22906AC5914088919D86D553 /* CloudPost.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B1CAA814AFC0A4EB84B36B /* CloudPost.swift */; };
+		5E7CC34E44A9AB5CFA7F7E0B /* CloudConfiguration.json in Resources */ = {isa = PBXBuildFile; fileRef = EF5CA19B14E51DC836B1E869 /* CloudConfiguration.json */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -58,10 +69,16 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		A831801DB9E34AC99919D7C2 /* ThoughtDatabaseStartup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThoughtDatabaseStartup.swift; sourceTree = "<group>"; };
+		C731801DB9E34AC99919E8D2 /* UserProfileStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserProfileStorage.swift; sourceTree = "<group>"; };
+		A831801DB9E34AC99919D6B2 /* AIBlogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIBlogView.swift; sourceTree = "<group>"; };
+		A831801DB9E34AC99919D6A2 /* AIInputBudgetNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIInputBudgetNotice.swift; sourceTree = "<group>"; };
 		A20000000000000000000001 /* AiTextApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AiTextApp.swift; sourceTree = "<group>"; };
 		A20000000000000000000002 /* ThoughtStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThoughtStore.swift; sourceTree = "<group>"; };
 		A20000000000000000000003 /* TimelineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineView.swift; sourceTree = "<group>"; };
 		A20000000000000000000004 /* Thought.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Thought.swift; sourceTree = "<group>"; };
+				CE90328ED970A4199E815402 /* MioManagement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MioManagement.swift; sourceTree = "<group>"; };
+				DE90328ED970A4199E815402 /* MioDirectManagementClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MioDirectManagementClient.swift; sourceTree = "<group>"; };
 		A20000000000000000000005 /* ThoughtDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThoughtDraft.swift; sourceTree = "<group>"; };
 		A20000000000000000000006 /* ThoughtRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThoughtRepository.swift; sourceTree = "<group>"; };
 		A20000000000000000000007 /* ThoughtTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThoughtTimeline.swift; sourceTree = "<group>"; };
@@ -90,6 +107,7 @@
 		A2D000000000000000000002 /* DailySummaryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailySummaryView.swift; sourceTree = "<group>"; };
 		F20000000000000000000001 /* ExternalBrain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalBrain.swift; sourceTree = "<group>"; };
 		F20000000000000000000002 /* ExternalBrainManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalBrainManager.swift; sourceTree = "<group>"; };
+		F20000000000000000000009 /* LocalKnowledgeLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalKnowledgeLibrary.swift; sourceTree = "<group>"; };
 		G20000000000000000000001 /* AIAPIUsage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIAPIUsage.swift; sourceTree = "<group>"; };
 		G20000000000000000000002 /* AIAPIUsageAnalyticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIAPIUsageAnalyticsView.swift; sourceTree = "<group>"; };
 		H20000000000000000000001 /* OpenAIReviewSummaryClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIReviewSummaryClient.swift; sourceTree = "<group>"; };
@@ -97,6 +115,10 @@
 		E2A000000000000000000002 /* WeeklyReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeeklyReviewView.swift; sourceTree = "<group>"; };
 		E2B000000000000000000001 /* SecondBrainApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecondBrainApp.swift; sourceTree = "<group>"; };
 		E2B000000000000000000002 /* SecondBrainAppsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecondBrainAppsView.swift; sourceTree = "<group>"; };
+		3448070E962996D6DD8EF9CA /* CloudConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudConnection.swift; sourceTree = "<group>"; };
+		D2B46FC6E2726560621ED19A /* CloudSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSettingsView.swift; sourceTree = "<group>"; };
+		A1B1CAA814AFC0A4EB84B36B /* CloudPost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudPost.swift; sourceTree = "<group>"; };
+		EF5CA19B14E51DC836B1E869 /* CloudConfiguration.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = AiTextApp/CloudConfiguration.json; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -148,6 +170,12 @@
 			children = (
 				A20000000000000000000001 /* AiTextApp.swift */,
 				A20000000000000000000002 /* ThoughtStore.swift */,
+				DE90328ED970A4199E815402 /* MioDirectManagementClient.swift */,
+				EF5CA19B14E51DC836B1E869 /* CloudConfiguration.json */,
+				D2B46FC6E2726560621ED19A /* CloudSettingsView.swift */,
+				A831801DB9E34AC99919D6B2 /* AIBlogView.swift */,
+				A831801DB9E34AC99919D6A2 /* AIInputBudgetNotice.swift */,
+				3448070E962996D6DD8EF9CA /* CloudConnection.swift */,
 				A20000000000000000000003 /* TimelineView.swift */,
 				A20000000000000000000012 /* ShareSheet.swift */,
 				A20000000000000000000018 /* ExternalBackupManager.swift */,
@@ -160,6 +188,7 @@
 				E2A000000000000000000002 /* WeeklyReviewView.swift */,
 				E2B000000000000000000002 /* SecondBrainAppsView.swift */,
 				F20000000000000000000002 /* ExternalBrainManager.swift */,
+				F20000000000000000000009 /* LocalKnowledgeLibrary.swift */,
 				G20000000000000000000002 /* AIAPIUsageAnalyticsView.swift */,
 			);
 			path = App;
@@ -169,6 +198,8 @@
 			isa = PBXGroup;
 			children = (
 				A20000000000000000000004 /* Thought.swift */,
+				CE90328ED970A4199E815402 /* MioManagement.swift */,
+				A1B1CAA814AFC0A4EB84B36B /* CloudPost.swift */,
 				A20000000000000000000005 /* ThoughtDraft.swift */,
 				A20000000000000000000006 /* ThoughtRepository.swift */,
 				A20000000000000000000010 /* SQLiteThoughtRepository.swift */,
@@ -176,6 +207,8 @@
 				A20000000000000000000007 /* ThoughtTimeline.swift */,
 				A20000000000000000000016 /* ThoughtRelation.swift */,
 				A20000000000000000000017 /* ExternalBackup.swift */,
+				A831801DB9E34AC99919D7C2 /* ThoughtDatabaseStartup.swift */,
+				C731801DB9E34AC99919E8D2 /* UserProfileStorage.swift */,
 				A20000000000000000000020 /* ReviewSummary.swift */,
 				A20000000000000000000022 /* ReviewSummaryExporter.swift */,
 				A20000000000000000000024 /* ThoughtTag.swift */,
@@ -311,6 +344,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5E7CC34E44A9AB5CFA7F7E0B /* CloudConfiguration.json in Resources */,
 				A10000000000000000000008 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -346,8 +380,15 @@
 			files = (
 				A10000000000000000000001 /* AiTextApp.swift in Sources */,
 				A10000000000000000000002 /* ThoughtStore.swift in Sources */,
+				22906AC5914088919D86D553 /* CloudPost.swift in Sources */,
+				69519CE318EEF186B6483409 /* CloudSettingsView.swift in Sources */,
+				A831801DB9E34AC99919D6B1 /* AIBlogView.swift in Sources */,
+				A831801DB9E34AC99919D6A1 /* AIInputBudgetNotice.swift in Sources */,
+				2F2FD66DDAF948A2E9FD244C /* CloudConnection.swift in Sources */,
 				A10000000000000000000003 /* TimelineView.swift in Sources */,
 				A10000000000000000000004 /* Thought.swift in Sources */,
+				CE90328ED970A4199E815401 /* MioManagement.swift in Sources */,
+				DE90328ED970A4199E815401 /* MioDirectManagementClient.swift in Sources */,
 				A10000000000000000000005 /* ThoughtDraft.swift in Sources */,
 				A10000000000000000000006 /* ThoughtRepository.swift in Sources */,
 				A10000000000000000000009 /* SQLiteThoughtRepository.swift in Sources */,
@@ -356,6 +397,8 @@
 				A10000000000000000000007 /* ThoughtTimeline.swift in Sources */,
 				A10000000000000000000014 /* ThoughtRelation.swift in Sources */,
 				A10000000000000000000015 /* ExternalBackup.swift in Sources */,
+				A831801DB9E34AC99919D7C1 /* ThoughtDatabaseStartup.swift in Sources */,
+				C731801DB9E34AC99919E8D1 /* UserProfileStorage.swift in Sources */,
 				A10000000000000000000016 /* ExternalBackupManager.swift in Sources */,
 				A10000000000000000000017 /* FolderPicker.swift in Sources */,
 				A10000000000000000000018 /* ReviewSummary.swift in Sources */,
@@ -369,6 +412,7 @@
 				A1D000000000000000000002 /* DailySummaryView.swift in Sources */,
 				F11000000000000000000001 /* ExternalBrain.swift in Sources */,
 				F10000000000000000000002 /* ExternalBrainManager.swift in Sources */,
+				F10000000000000000000009 /* LocalKnowledgeLibrary.swift in Sources */,
 				G10000000000000000000001 /* AIAPIUsage.swift in Sources */,
 				G10000000000000000000002 /* AIAPIUsageAnalyticsView.swift in Sources */,
 				H10000000000000000000001 /* OpenAIReviewSummaryClient.swift in Sources */,

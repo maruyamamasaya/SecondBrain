@@ -1,0 +1,66 @@
+{
+  "total": 68,
+  "personas": [
+    {
+      "id": "40afffc0-46d1-5873-9204-06d20691bb1e",
+      "name": "東京美術館だより",
+      "displayTitle": "東京美術館担当",
+      "introduction": "東京の展覧会を公式情報から。",
+      "headerTemplateId": "city",
+      "externalSearchEnabled": true,
+      "externalSearchDomains": [
+        "artizon.museum",
+        "momat.go.jp",
+        "mori.art.museum",
+        "mot-art-museum.jp",
+        "nact.jp",
+        "nmwa.go.jp",
+        "tnm.jp",
+        "tobikan.jp"
+      ],
+      "externalSearchTopics": "東京 美術館 アート 展覧会 開催中 開催予定 企画展 特別展 常設展 会期 会場 休館 展示替え 公式 最新情報",
+      "generateImages": false
+    },
+    {
+      "id": "97102398-ebd5-54f2-833f-b9c61eb6a56f",
+      "name": "絵画のよりみち",
+      "displayTitle": "絵画の案内人",
+      "introduction": "一枚の絵を、見る手掛かりから。",
+      "headerTemplateId": "forest",
+      "externalSearchEnabled": true,
+      "externalSearchDomains": [
+        "artizon.museum",
+        "louvre.fr",
+        "metmuseum.org",
+        "momat.go.jp",
+        "musee-orsay.fr",
+        "nationalgallery.org.uk",
+        "nmwa.go.jp",
+        "rijksmuseum.nl",
+        "tnm.jp"
+      ],
+      "externalSearchTopics": "美術館 公式 コレクション 絵画 アート 所蔵作品 日本画 西洋絵画 色彩 構図 光 技法 作品解説 作者 制作年",
+      "generateImages": false
+    },
+    {
+      "id": "0b354b41-770b-565e-941a-0659a1484411",
+      "name": "画家と展覧会ノート",
+      "displayTitle": "画家・展覧会担当",
+      "introduction": "昔の画家と、いま出会える展示。",
+      "headerTemplateId": "ink",
+      "externalSearchEnabled": true,
+      "externalSearchDomains": [
+        "artizon.museum",
+        "momat.go.jp",
+        "mori.art.museum",
+        "mot-art-museum.jp",
+        "nact.jp",
+        "nmwa.go.jp",
+        "tnm.jp",
+        "tobikan.jp"
+      ],
+      "externalSearchTopics": "東京 美術館 アート 物故画家 過去の画家 近代画家 日本画 西洋絵画 回顧展 展覧会 開催中 開催予定 出品作品 前期 後期 公式",
+      "generateImages": false
+    }
+  ]
+}

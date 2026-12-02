@@ -49,7 +49,8 @@ struct DailySummarySections: View {
                             if isAttached(suggestion.tagName, to: thoughtID) {
                                 Text("追加済み").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                             } else if allowsTagChanges {
-                                Button("追加") { store.addTag(named: suggestion.tagName, to: thoughtID) }
+                                Button("追加") { Task { await store.addTag(named: suggestion.tagName, to: thoughtID) } }
+                                    .disabled(store.isUpdatingTags)
                                     .buttonStyle(.bordered).accessibilityLabel("\(thought.body)に\(suggestion.tagName)タグを追加")
                             }
                         }
@@ -60,8 +61,8 @@ struct DailySummarySections: View {
         Section("生成情報") {
             LabeledContent("生成日時", value: summary.createdAt.formatted())
             LabeledContent("生成元", value: "\(summary.provider) / \(summary.model)")
-            LabeledContent("対象", value: "\(summary.thoughtCount)件の思考メモ")
-            LabeledContent("仕様", value: summary.promptVersion >= 3 ? "Human Thoughtのみ" : "旧仕様")
+            LabeledContent("対象", value: "\(summary.thoughtCount)件の投稿")
+            LabeledContent("仕様", value: summary.promptVersion >= 3 ? "本人の投稿のみ" : "旧仕様")
         }
     }
 
@@ -111,11 +112,11 @@ struct SummaryLibraryView: View {
                         }
                     }
                     if !store.dailySummaries.isEmpty {
-                        Section("デイリー") {
+                        Section("日次サマリー") {
                             ForEach(store.dailySummaries) { summary in
                                 NavigationLink { SummaryReadOnlyDetailView(store: store, summary: summary) } label: {
                                     VStack(alignment: .leading, spacing: 5) {
-                                        HStack { Label("デイリー", systemImage: "calendar").font(.caption.weight(.semibold)).foregroundStyle(.tint); Spacer(); Text("\(summary.thoughtCount)件").font(.caption).foregroundStyle(.secondary) }
+                                        HStack { Label("日次サマリー", systemImage: "calendar").font(.caption.weight(.semibold)).foregroundStyle(.tint); Spacer(); Text("\(summary.thoughtCount)件").font(.caption).foregroundStyle(.secondary) }
                                         Text(JapaneseCalendarFormatting.longDay(summary.dayStart)).font(.headline)
                                         Text(summary.content.overview).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                                     }.padding(.vertical, 4)
@@ -141,7 +142,7 @@ private struct SummaryReadOnlyDetailView: View {
     var body: some View {
         List {
             Section {
-                Label("デイリーサマリー", systemImage: "calendar")
+                Label("日次サマリー", systemImage: "calendar")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
@@ -150,7 +151,7 @@ private struct SummaryReadOnlyDetailView: View {
             }
             if let saved = store.savedReflection(for: summary.dayStart) { SavedReflectionSection(draft: saved) }
             else { DailySummarySections(summary: summary, store: store, allowsTagChanges: false) }
-            Section { Button("編集・保存する") { reflectionDraft = store.reflectionDraft(for: summary) } }
+            Section { Button("編集・保存する") { Task { reflectionDraft = await store.reflectionDraft(for: summary) } } }
         }
         .themedScrollableBackground()
         .themedScreen(.expressive)
@@ -182,11 +183,11 @@ struct DailySummaryCalendarView: View {
         ScrollView {
             VStack(spacing: 16) {
                 HStack {
-                    Button { moveMonth(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
+                    Button { moveMonth(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel("前の月")
                     Spacer()
                     Text(JapaneseCalendarFormatting.month(month)).font(.headline)
                     Spacer()
-                    Button { moveMonth(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }
+                    Button { moveMonth(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.accessibilityLabel("次の月")
                 }
                 .padding(.horizontal)
 
@@ -212,14 +213,14 @@ struct DailySummaryCalendarView: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     legend("checkmark.circle.fill", "要約済み", .green)
-                    legend("circle.fill", "Thoughtあり / 未要約", .orange)
-                    legend("circle", "Thoughtなし", .secondary)
+                    legend("circle.fill", "投稿あり / 未要約", .orange)
+                    legend("circle", "投稿なし", .secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal)
             }
         }
-        .navigationTitle("デイリーサマリー")
+        .navigationTitle("日次サマリー")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -263,8 +264,8 @@ struct DailySummaryCalendarView: View {
 
     private func status(for day: Date) -> (icon: String, color: Color, text: String) {
         if store.dailySummaries.contains(where: { calendar.isDate($0.dayStart, inSameDayAs: day) }) { return ("checkmark.circle.fill", .green, "要約済み") }
-        if store.thoughts.contains(where: { store.isHumanAuthored($0) && calendar.isDate($0.createdAt, inSameDayAs: day) }) { return ("circle.fill", .orange, "あなたのThoughtあり、未要約") }
-        return ("circle", .secondary, "Thoughtなし")
+        if store.thoughts.contains(where: { store.isHumanAuthored($0) && calendar.isDate($0.createdAt, inSameDayAs: day) }) { return ("circle.fill", .orange, "あなたの投稿あり、未要約") }
+        return ("circle", .secondary, "投稿なし")
     }
 
     private func accessibilityText(_ day: Date) -> String { "\(JapaneseCalendarFormatting.longDay(day))、\(status(for: day).text)" }
@@ -288,11 +289,11 @@ struct JournalCalendarView: View {
         ScrollView {
             VStack(spacing: 16) {
                 HStack {
-                    Button { moveMonth(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
+                    Button { moveMonth(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel("前の月")
                     Spacer()
                     Text(JapaneseCalendarFormatting.month(month)).font(.headline)
                     Spacer()
-                    Button { moveMonth(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }
+                    Button { moveMonth(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.accessibilityLabel("次の月")
                 }
                 .padding(.horizontal)
 
@@ -314,7 +315,7 @@ struct JournalCalendarView: View {
                     Label("日記あり", systemImage: "book.closed.fill").foregroundStyle(.purple)
                     Label("日記なし", systemImage: "circle").foregroundStyle(.secondary)
                     if let syncMessage { Text(syncMessage).font(.footnote).foregroundStyle(.secondary) }
-                    if !store.externalBrainManager.repository.isConfigured || !store.externalBrainManager.hasToken {
+                    if store.usesLegacyGitHub, !store.externalBrainManager.repository.isConfigured || !store.externalBrainManager.hasToken {
                         Text("GitHub設定とTokenを保存すると同期できます。").font(.footnote).foregroundStyle(.secondary)
                     }
                 }
@@ -325,15 +326,17 @@ struct JournalCalendarView: View {
         .navigationTitle("日記")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button { Task { await synchronize() } } label: {
-                    if isSyncing { ProgressView() } else { Label("同期", systemImage: "arrow.triangle.2.circlepath") }
+            if store.usesLegacyGitHub {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { Task { await synchronize() } } label: {
+                        if isSyncing { ProgressView() } else { Label("同期", systemImage: "arrow.triangle.2.circlepath") }
+                    }
+                    .disabled(isSyncing || !store.externalBrainManager.repository.isConfigured || !store.externalBrainManager.hasToken)
+                    .accessibilityIdentifier("journalSyncButton")
                 }
-                .disabled(isSyncing || !store.externalBrainManager.repository.isConfigured || !store.externalBrainManager.hasToken)
-                .accessibilityIdentifier("journalSyncButton")
             }
         }
-        .onAppear { store.loadKnowledge(); entries = store.journalEntries() }
+        .task { await store.loadKnowledgeForScreen(); entries = store.journalEntries() }
         .onChange(of: store.knowledgeDrafts) { _ in entries = store.journalEntries() }
     }
 
@@ -378,6 +381,7 @@ private struct JournalDayDetailView: View {
     @ObservedObject var store: ThoughtStore
     let day: Date
     @State private var editingDraft: KnowledgeDraft?
+    @State private var editableDrafts: [String: KnowledgeDraft] = [:]
     @State private var journalInput: KnowledgeDraftInput?
     private var entries: [ExternalBrainJournalEntry] { store.journalEntries().filter { $0.date == KnowledgeDraftPath.dateString(day) } }
 
@@ -402,8 +406,8 @@ private struct JournalDayDetailView: View {
                                     .padding(.horizontal, 9).padding(.vertical, 4).background(Color.purple.opacity(0.12), in: Capsule())
                             }
                             JournalMarkdownView(markdown: entry.body)
-                            if let draft = store.editableJournal(entry) {
-                                Button(draft.syncStatus == .synced ? "編集する" : "編集・保存する") { editingDraft = draft }
+                            Button("編集・保存する") {
+                                Task { if let draft = await store.editableJournal(entry) { editingDraft = draft } }
                             }
 
                             DisclosureGroup("GitHub情報") {
@@ -412,6 +416,11 @@ private struct JournalDayDetailView: View {
                             .font(.caption)
                         }
                         .padding(.vertical, 6)
+                        .task(id: entry.path + entry.body + entry.status) {
+                            let draft = await store.editableJournal(entry)
+                            guard !Task.isCancelled else { return }
+                            editableDrafts[entry.path] = draft
+                        }
                     }
                 }
             }
@@ -487,10 +496,10 @@ struct DailySummaryDetailView: View {
 
     var body: some View {
         List {
-            Section { Text("あなたのThoughtをもとに生成").font(.subheadline).foregroundStyle(.secondary) }
+            Section { Text("あなたの投稿をもとに生成").font(.subheadline).foregroundStyle(.secondary) }
             Section {
-                LabeledContent("あなたのThought", value: "\(store.dailySummaryDayThoughts.count)件")
-                LabeledContent("あなたの継続Thought", value: "\(store.dailySummaryDayContinuationCount)件")
+                LabeledContent("あなたの投稿", value: "\(store.dailySummaryDayThoughts.count)件")
+                LabeledContent("あなたの続きの投稿", value: "\(store.dailySummaryDayContinuationCount)件")
                 LabeledContent("既存タグ", value: store.dailySummaryDayTags.isEmpty ? "なし" : store.dailySummaryDayTags.joined(separator: "、"))
             }
             if store.relatedReflectionCount(for: day) > 1 {
@@ -500,9 +509,9 @@ struct DailySummaryDetailView: View {
                 if let saved = store.savedReflection(for: summary.dayStart) { SavedReflectionSection(draft: saved) }
                 else { DailySummarySections(summary: summary, store: store) }
                 Section("操作") {
-                    Button("この日を再生成") { summaryIDBeforeGeneration = store.dailySummary?.id; opensReflectionAfterGeneration = true; store.prepareDailySummary(for: day) }
+                    Button("この日を再生成") { summaryIDBeforeGeneration = store.dailySummary?.id; opensReflectionAfterGeneration = true; Task { await store.prepareDailySummary(for: day) } }
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .disabled(store.dailySummaryDayThoughts.isEmpty || store.isGeneratingDailySummary)
+                        .disabled(store.dailySummaryDayThoughts.isEmpty || store.isGeneratingDailySummary || store.isPreparingDailySummary)
                         .accessibilityIdentifier("regenerateDailySummaryButton")
                     Text("送信前プレビューで内容を確認します。新しい生成が成功した場合だけ、現在のSummaryを置き換えます。")
                         .font(.footnote)
@@ -510,13 +519,13 @@ struct DailySummaryDetailView: View {
                     Button("日記を作る") { openJournalDraft() }
                         .disabled(store.dailySummaryDayThoughts.isEmpty)
                         .accessibilityIdentifier("createJournalDraftButton")
-                    Button("編集・保存する") { reflectionDraft = store.reflectionDraft(for: summary) }
+                    Button("編集・保存する") { Task { reflectionDraft = await store.reflectionDraft(for: summary) } }
                 }
             } else {
                 Section {
-                    Button("この日をまとめる") { summaryIDBeforeGeneration = store.dailySummary?.id; opensReflectionAfterGeneration = true; store.prepareDailySummary(for: day) }
+                    Button("この日をまとめる") { summaryIDBeforeGeneration = store.dailySummary?.id; opensReflectionAfterGeneration = true; Task { await store.prepareDailySummary(for: day) } }
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .disabled(store.dailySummaryDayThoughts.isEmpty)
+                        .disabled(store.dailySummaryDayThoughts.isEmpty || store.isPreparingDailySummary)
                         .accessibilityIdentifier("prepareDailySummaryButton")
                     Button("日記を作る") { openJournalDraft() }
                         .disabled(store.dailySummaryDayThoughts.isEmpty)
@@ -529,9 +538,10 @@ struct DailySummaryDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .operationFeedback(store, scope: .dailyReview, enabled: store.dailySummaryPreview == nil && reflectionDraft == nil && draftInput == nil)
         .onAppear { store.loadDailySummary(for: day); store.loadKnowledge() }
+        .onDisappear { if store.isPreparingDailySummary { store.cancelDailySummaryPreview() } }
         .sheet(item: Binding(get: { store.dailySummaryPreview }, set: { if $0 == nil { store.cancelDailySummaryPreview() } }), onDismiss: {
             if opensReflectionAfterGeneration, let summary = store.dailySummary, summary.dayStart == Calendar.current.startOfDay(for: day), store.dailySummaryError == nil, summary.id != summaryIDBeforeGeneration {
-                reflectionDraft = store.reflectionDraft(for: summary, reuseSaved: false)
+                Task { reflectionDraft = await store.reflectionDraft(for: summary, reuseSaved: false) }
             }
             opensReflectionAfterGeneration = false
         }) { preview in
@@ -562,17 +572,18 @@ private struct DailySummaryPreviewView: View {
                 }
                 if let error = store.dailySummaryError { Section { Text(error).foregroundStyle(.red) } }
                 Section("送信内容") {
-                    Text("あなたのThoughtだけを送信します。AI Personaの本文は含みません。")
+                    Text("あなたの投稿だけを送信します。AIの投稿本文は含みません。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    LabeledContent("対象", value: "\(preview.thoughts.count)件のHuman Thought")
-                    LabeledContent("payload", value: "\(preview.request.prompt.count)文字")
-                    LabeledContent("Continuation", value: "\(preview.continuationCount)件")
+                    LabeledContent("対象", value: "\(preview.thoughts.count)件の本人の投稿")
+                    LabeledContent("送信する文章", value: "\(preview.request.prompt.count)文字")
+                    AIInputBudgetNotice(request: preview.request)
+                    LabeledContent("続き", value: "\(preview.continuationCount)件")
                 }
-                Section("対象Thought") { ForEach(preview.thoughts) { Text($0.body) } }
-                Section("Human Thoughtとして送信") {
+                Section("対象の投稿") { ForEach(preview.thoughts) { Text($0.body) } }
+                Section("本人の投稿として送信") {
                     ForEach(preview.inputs, id: \.thought.id) { input in
-                    HStack(alignment: .top, spacing: 10) { PersonaIcon(persona: input.author, size: 32); VStack(alignment: .leading, spacing: 3) { Text(input.author.displayName).font(.subheadline.weight(.semibold)); Text(input.author.kind == .human ? "人間" : "AI").font(.caption2).foregroundStyle(.secondary); if input.author.kind == .human, !input.tags.isEmpty { Text(input.tags.map { "#\($0.name)" }.joined(separator: " ")).font(.caption).foregroundStyle(.tint) }; Text(input.thought.body) } }
+                    HStack(alignment: .top, spacing: 10) { PersonaIcon(persona: input.author, size: 32); VStack(alignment: .leading, spacing: 3) { Text(input.author.displayName).font(.subheadline.weight(.semibold)); Text(input.author.kind == .human ? "人間" : "AI").font(.caption2).foregroundStyle(.secondary); if input.author.kind == .human, !input.tags.isEmpty { Text(input.tags.map { "#\($0.name)" }.joined(separator: " ")).font(.caption).foregroundStyle(.tint) }; Text(ThoughtDisplayText.body(input.thought, author: input.author)) } }
                     }
                 }
                 Section("最終payload") { Text(preview.request.prompt).font(.caption).textSelection(.enabled) }

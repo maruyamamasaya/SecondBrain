@@ -184,3 +184,25 @@ public struct ThoughtHistory: Sendable {
         }
     }
 }
+
+/// 通知に本文を載せず、保存済み返信の会話へ戻るための識別子。
+public struct AIReplyNotificationPayload: Equatable, Sendable {
+    public let replyThoughtID: UUID
+    public let targetThoughtID: UUID
+    public init(replyThoughtID: UUID, targetThoughtID: UUID) {
+        self.replyThoughtID = replyThoughtID; self.targetThoughtID = targetThoughtID
+    }
+    public init?(userInfo: [AnyHashable: Any]) {
+        guard userInfo["kind"] as? String == "aiReply",
+              let reply = userInfo["replyThoughtID"] as? String, let replyID = UUID(uuidString: reply),
+              let target = userInfo["targetThoughtID"] as? String, let targetID = UUID(uuidString: target), replyID != targetID else { return nil }
+        self.init(replyThoughtID: replyID, targetThoughtID: targetID)
+    }
+    public var identifier: String { "ai-reply-" + replyThoughtID.uuidString }
+    public var userInfo: [String: String] {
+        ["kind": "aiReply", "replyThoughtID": replyThoughtID.uuidString, "targetThoughtID": targetThoughtID.uuidString]
+    }
+    public static func shouldNotify(targetAuthor: Persona, ownerID: UUID, replyAuthor: Persona) -> Bool {
+        targetAuthor.id == ownerID && targetAuthor.kind == .human && targetAuthor.deletedAt == nil && replyAuthor.kind == .ai
+    }
+}

@@ -1,0 +1,92 @@
+{
+  "total": 65,
+  "personas": [
+    {
+      "id": "9c392d9a-0c30-5c9e-9b4a-e3a271824aac",
+      "name": "YouTube・VTuber新着",
+      "headerTemplateId": "city",
+      "externalSearchMode": "youtube",
+      "youtubeSettings": {
+        "channelIds": [
+          "UC1DCedRgGHBdm81E1llLhOQ",
+          "UC5CwaMl1eIgY8h02uZw7u8A",
+          "UCp6993wxpyDPHUpavwDFqgg"
+        ],
+        "excludeTerms": [
+          "リーク",
+          "切り抜き",
+          "暴露",
+          "流出",
+          "炎上",
+          "誹謗",
+          "転載",
+          "重大発表の真相",
+          "釣り",
+          "閲覧注意"
+        ],
+        "includeTerms": [],
+        "maxAgeHours": 24,
+        "minViews": 1000
+      }
+    },
+    {
+      "id": "f1e14a9b-53bb-53a1-9f83-f2bb39dbfbd4",
+      "name": "YouTube・ポケモン新着",
+      "headerTemplateId": "mint",
+      "externalSearchMode": "youtube",
+      "youtubeSettings": {
+        "channelIds": [
+          "UC_SI1j1d8vJo_rYMV5o_dRg"
+        ],
+        "excludeTerms": [
+          "リーク",
+          "切り抜き",
+          "暴露",
+          "流出",
+          "炎上",
+          "誹謗",
+          "転載",
+          "重大発表の真相",
+          "釣り",
+          "閲覧注意"
+        ],
+        "includeTerms": [],
+        "maxAgeHours": 24,
+        "minViews": 1000
+      }
+    },
+    {
+      "id": "f6c08692-8326-5a56-91df-3509bf13d997",
+      "name": "YouTube・歌ってみた新着",
+      "headerTemplateId": "lavender",
+      "externalSearchMode": "youtube",
+      "youtubeSettings": {
+        "channelIds": [
+          "UC5CwaMl1eIgY8h02uZw7u8A",
+          "UCOTR1tcOAhjgi6YukrPpZxg",
+          "UCln9P4Qm3-EAY4aiEPmRwEA",
+          "UCrALFGPubY9rNwVOOJUYu4g"
+        ],
+        "excludeTerms": [
+          "リーク",
+          "切り抜き",
+          "暴露",
+          "流出",
+          "炎上",
+          "誹謗",
+          "転載",
+          "重大発表の真相",
+          "釣り",
+          "閲覧注意"
+        ],
+        "includeTerms": [
+          "cover",
+          "カバー",
+          "歌ってみた"
+        ],
+        "maxAgeHours": 24,
+        "minViews": 1000
+      }
+    }
+  ]
+}

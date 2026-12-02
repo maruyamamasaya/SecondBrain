@@ -51,7 +51,7 @@ struct ThoughtAnalyticsView: View {
                 value: analytics.summary.averagePerActiveDay.formatted(.number.precision(.fractionLength(1))) + "件",
                 identifier: "analyticsAveragePerActiveDay"
             )
-            Text("平均は、Thoughtを投稿した日だけを分母にしています。")
+            Text("平均は、投稿した日だけを分母にしています。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
@@ -111,11 +111,11 @@ struct ThoughtAnalyticsView: View {
     private func continuationSection(_ analytics: ThoughtAnalyticsSnapshot) -> some View {
         Section("つづき") {
             metricRow(
-                "Continuationを持つThought",
+                "続きのある投稿",
                 value: "\(analytics.thoughtsWithContinuationsCount)件",
                 identifier: "analyticsContinuationParentCount"
             )
-            Text("過去30日内の、削除されていない親・子Thought間のContinuationを集計しています。")
+            Text("過去30日内の、削除されていない親・子の投稿間の続きの関係を集計しています。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }

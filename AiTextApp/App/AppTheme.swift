@@ -148,12 +148,12 @@ enum AppTheme: String, CaseIterable, Identifiable {
             return AppThemeTokens(
                 colors: .init(
                     background: Color(red: 0.008, green: 0.025, blue: 0.08), backgroundSecondary: ThemePrimitive.navy,
-                    surface: Color(red: 0.035, green: 0.085, blue: 0.18).opacity(0.82), surfaceElevated: Color(red: 0.05, green: 0.13, blue: 0.27).opacity(0.88),
+                    surface: Color(red: 0.025, green: 0.055, blue: 0.12).opacity(0.94), surfaceElevated: Color(red: 0.045, green: 0.10, blue: 0.20),
                     text: Color(red: 0.90, green: 0.95, blue: 1), textSecondary: Color(red: 0.62, green: 0.72, blue: 0.86),
-                    accent: Color(red: 0.41, green: 0.65, blue: 1), accentSecondary: Color(red: 0.72, green: 0.86, blue: 1),
+                    accent: Color(red: 0.38, green: 0.79, blue: 1), accentSecondary: Color(red: 0.65, green: 0.60, blue: 1),
                     edge: Color(red: 0.72, green: 0.86, blue: 1), aiAccent: ThemePrimitive.cyan
                 ),
-                surface: .init(radius: 20, borderOpacity: 0.14, shadowColor: Color.blue.opacity(0.25), shadowRadius: 24, shadowY: 12, material: .ultraThinMaterial),
+                surface: .init(radius: 20, borderOpacity: 0.20, shadowColor: Color.blue.opacity(0.16), shadowRadius: 16, shadowY: 6, material: .ultraThinMaterial),
                 typography: .init(usesTechnicalMetadata: false, headingWeight: .medium),
                 motion: .init(uiDuration: ThemePrimitive.motionUI, ambientDuration: 58, ambientStrength: 0.42),
                 effects: .init(particleCount: 22, glowOpacity: 0.18, aiGlowOpacity: 0.20, supportsSignal: false, supportsStars: true, supportsAurora: false)
@@ -472,5 +472,135 @@ struct AppearanceThemeView: View {
         .navigationTitle("外観とテーマ")
         .navigationBarTitleDisplayMode(.inline)
         .themedScreen(.expressive)
+    }
+}
+
+// MARK: - Workspace console
+
+/// 操作と情報を分けた共通のカード。装飾は静止画形状だけで、追加の描画タイマーを持たない。
+struct WorkspacePanel<Content: View>: View {
+    @Environment(\.appTheme) private var theme
+    private let content: Content
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) { content }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(theme.colors.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .stroke(LinearGradient(colors: [theme.colors.accent.opacity(0.42), theme.colors.edge.opacity(0.10), theme.colors.accentSecondary.opacity(0.15)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.75)
+            }
+    }
+}
+
+struct WorkspaceLinkLabel: View {
+    @Environment(\.appTheme) private var theme
+    let title: String
+    let detail: String
+    let symbol: String
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: symbol).font(.title3.weight(.medium))
+                .foregroundStyle(theme.colors.accent)
+                .frame(width: 44, height: 44)
+                .background(theme.colors.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title).font(.body.weight(.semibold)).foregroundStyle(theme.colors.text)
+                Text(detail).font(.footnote).foregroundStyle(theme.colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                .foregroundStyle(theme.colors.textSecondary)
+                .flipsForRightToLeftLayoutDirection(true).accessibilityHidden(true)
+        }
+        .frame(minHeight: 54)
+        .contentShape(Rectangle())
+    }
+}
+
+struct WorkspaceMetric: View {
+    @Environment(\.appTheme) private var theme
+    let title: String
+    let value: String
+    let symbol: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Image(systemName: symbol).font(.subheadline).foregroundStyle(theme.colors.accent).accessibilityHidden(true)
+            Text(value).font(.title.weight(.semibold).monospacedDigit())
+                .foregroundStyle(theme.colors.text).fixedSize(horizontal: false, vertical: true)
+            Text(title).font(.caption).foregroundStyle(theme.colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(theme.colors.accent.opacity(0.065), in: RoundedRectangle(cornerRadius: 17))
+        .overlay(RoundedRectangle(cornerRadius: 17).stroke(theme.colors.accent.opacity(0.16), lineWidth: 0.75))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title + "、" + value)
+    }
+}
+
+struct WorkspaceStatus: View {
+    @Environment(\.appTheme) private var theme
+    let title: String
+    let symbol: String
+
+    var body: some View {
+        Label(title, systemImage: symbol)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(theme.colors.accent)
+            .padding(.horizontal, 11).padding(.vertical, 7)
+            .background(theme.colors.accent.opacity(0.10), in: Capsule())
+            .overlay(Capsule().stroke(theme.colors.accent.opacity(0.26), lineWidth: 0.75))
+    }
+}
+
+// 設定の操作を同じ大きさのシンボルと、読みやすい文字で揃える。
+struct WorkspaceSettingsLabelStyle: LabelStyle {
+    @Environment(\.appTheme) private var theme
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 12) {
+            configuration.icon
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(theme.colors.accent)
+                .frame(width: 34, height: 34)
+                .background(theme.colors.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityHidden(true)
+            configuration.title
+                .foregroundStyle(theme.colors.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 3)
+    }
+}
+
+// 読む一覧は本文を主役にし、空状態にも次の行動を短く示す。
+struct WorkspaceEmptyState: View {
+    @Environment(\.appTheme) private var theme
+    let title: String
+    let detail: String
+    let symbol: String
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 28, weight: .regular))
+                .foregroundStyle(theme.colors.accent)
+                .accessibilityHidden(true)
+            Text(title).font(.headline).foregroundStyle(theme.colors.text)
+            Text(detail).font(.subheadline).foregroundStyle(theme.colors.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 24).padding(.vertical, 40)
+        .accessibilityElement(children: .combine)
     }
 }

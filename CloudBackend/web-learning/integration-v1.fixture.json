@@ -1,0 +1,51 @@
+{
+  "contractVersion": "learnleaf.integration.v1",
+  "article": {
+    "id": "20261119-120000",
+    "title": "契約検証用記事",
+    "path": "学習/契約検証.md",
+    "type": "study",
+    "tags": [],
+    "aliases": [],
+    "created": "2026-11-19 12:00:00",
+    "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "state": {
+    "revision": 7,
+    "backup": {
+      "schemaVersion": 1,
+      "progress": {
+        "20261119-120000": {
+          "title": "契約検証用記事",
+          "completed": false,
+          "lastViewedAt": 816480000,
+          "readingPosition": {
+            "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "fraction": 0.4,
+            "updatedAt": 816480000
+          }
+        }
+      },
+      "sessions": [
+        {
+          "id": "33333333-3333-4333-8333-333333333333",
+          "articleId": "20261119-120000",
+          "startedAt": 816480000,
+          "durationSeconds": 90
+        }
+      ],
+      "favorites": [
+        "20261119-120000"
+      ],
+      "collections": [
+        {
+          "id": "44444444-4444-4444-8444-444444444444",
+          "name": "復習",
+          "articleIDs": [
+            "20261119-120000"
+          ]
+        }
+      ]
+    }
+  }
+}

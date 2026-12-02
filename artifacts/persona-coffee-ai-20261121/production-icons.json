@@ -1,0 +1,62 @@
+[
+  {
+    "name": "AI活用ラボのひな",
+    "id": "d02903f0-e30c-5245-8bc7-b42bcb31bce8",
+    "revision": 2,
+    "icon": {
+      "sha256": "e77b8c9ae41dc9a3040145daefd944b48d7060f8ca7e558aadacc75fb4a5b525",
+      "byteCount": 65695,
+      "mimeType": "image/jpeg"
+    }
+  },
+  {
+    "name": "珈琲抽出室のしずく",
+    "id": "bd3b11ee-5153-5161-b61d-50e946641af0",
+    "revision": 2,
+    "icon": {
+      "sha256": "c580da2a759e8c26af97e496a83a8f1fb6b9d4b7b34c3d47653510ee9a7c7d27",
+      "byteCount": 50946,
+      "mimeType": "image/jpeg"
+    }
+  },
+  {
+    "name": "珈琲コラムのこはく",
+    "id": "254a5a75-b6db-518a-9c52-1a1ce1d7a157",
+    "revision": 2,
+    "icon": {
+      "sha256": "921644a83a796459931370dcde3543924a7312f1ed4918b55964198d1c04ef52",
+      "byteCount": 68095,
+      "mimeType": "image/jpeg"
+    }
+  },
+  {
+    "name": "AIモデル通信のあかり",
+    "id": "fa66ee47-b85c-5533-853f-b3906fafdb60",
+    "revision": 2,
+    "icon": {
+      "sha256": "6d4d8c343e21b43e1ebca20937aac07bbbc57dd3427cd8286b10b28a1eb65690",
+      "byteCount": 57188,
+      "mimeType": "image/jpeg"
+    }
+  },
+  {
+    "name": "AI開発便のりつ",
+    "id": "ed21078e-e595-5cc1-a9e0-c9e69dceb0f9",
+    "revision": 2,
+    "icon": {
+      "sha256": "c4e26bc61412cdb8bc04983059661c3b5f89655a54b4fd328ecfb989fec607e0",
+      "byteCount": 54097,
+      "mimeType": "image/jpeg"
+    }
+  },
+  {
+    "name": "AI研究観測のせな",
+    "id": "93c5dcd8-fe87-59c6-8e02-49792a4d9b15",
+    "revision": 2,
+    "icon": {
+      "sha256": "d26ff6433794cf79b49cbc355ec9397d23755ecf5292dc4385a05245e76f9196",
+      "byteCount": 58825,
+      "mimeType": "image/jpeg"
+    }
+  }
+]

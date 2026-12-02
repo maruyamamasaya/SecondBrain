@@ -1,6 +1,11 @@
 import Foundation
 import Testing
 @testable import ThoughtCore
+#if canImport(SQLite3)
+import SQLite3
+#else
+import CSQLite
+#endif
 
 private actor FakeExternalBrainRemote: ExternalBrainRemote {
     var files: [String: (sha: String, body: String)]
@@ -204,7 +209,7 @@ private func temporaryBrain() throws -> (URL, ExternalBrainCache) {
 @Test func emptyRetrievalDoesNotClaimConnectionFailure() {
     let brain = ExternalBrainContext(agentPath: "personas/a/AGENT.md", role: "設計", routes: ["projects/aitextapp"], rules: [], chunks: [])
     #expect(brain.promptSection.contains("Retrieved Knowledge = []"))
-    #expect(brain.promptSection.contains("GitHub接続や同期が失敗したとは判断しない"))
+    #expect(brain.promptSection.contains("資料にない情報は推測で補わない"))
 }
 
 @Test func personaPostRoutesExternalBrainAndRecordsUsageMetadata() throws {
@@ -309,7 +314,7 @@ private func temporaryBrain() throws -> (URL, ExternalBrainCache) {
 
 @Test func schemaV13PersistsReviewAndPromotedKnowledge() throws {
     let directory=FileManager.default.temporaryDirectory.appendingPathComponent("knowledge-review-\(UUID().uuidString)"); defer { try? FileManager.default.removeItem(at:directory) }; try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
-    let repository=try SQLiteThoughtRepository(databaseURL:directory.appendingPathComponent("db.sqlite3")); #expect(SQLiteThoughtRepository.schemaVersion == 22)
+    let repository=try SQLiteThoughtRepository(databaseURL:directory.appendingPathComponent("db.sqlite3")); #expect(SQLiteThoughtRepository.schemaVersion == 32)
     var draft=KnowledgeDraft(title:"Approved",type:.knowledge,tags:["swift"],source:.dailySummary,body:"# Knowledge\nStable",provenance:.init(sourceID:"summary",dailySummaryDate:Date(timeIntervalSince1970:0)))
     try repository.saveKnowledgeDraft(draft); draft=try KnowledgeDraftTransition.applying(.approved,to:draft); try repository.saveKnowledgeDraft(draft); #expect(try repository.fetchKnowledgeDraft(id:draft.id)?.reviewStatus == .approved)
     let sha="abc123",path=KnowledgeDocumentPath.targetPath(date:Date(),title:draft.title); var promoted=try KnowledgeDraftTransition.applying(.promoted,to:draft); promoted.knowledgePath=path; promoted.knowledgeSHA=sha
@@ -458,6 +463,10 @@ struct OperationErrorLogTests {
         #expect(OperationErrorCategory.classify("端末に保存できなかったため、GitHubには送信しませんでした。") == .storage)
         #expect(OperationErrorCategory.classify("GitHubの保存先を設定してから再送してください。") == .settings)
         #expect(OperationErrorCategory.classify("GitHub側で内容が変更されています。") == .conflict)
+        #expect(OperationErrorCategory.classify(ReviewSummaryError.stalePreview.localizedDescription) == .stale)
+        #expect(OperationErrorCategory.classify(ReviewSummaryError.noThoughts.localizedDescription) == .empty)
+        #expect(OperationErrorCategory.classify("確認後にThoughtが変更されました。") == .stale)
+        #expect(OperationErrorCategory.classify("要約するThoughtがありません。") == .empty)
         #expect(OperationErrorCategory.network.recovery.contains("再送"))
         #expect(OperationErrorCategory.stale.recovery.contains("プレビュー"))
     }
@@ -477,4 +486,152 @@ struct JournalDuplicateDetectionTests {
         let otherBody = ExternalBrainJournalEntry(path: "c.md", title: "日記", body: "別の本文", date: "2026-10-01", status: "active")
         #expect(JournalDuplicateDetection.groups([first, otherDay, otherBody]).isEmpty)
     }
+}
+
+@Test func localFileIndexRollsBackChunksAndFileStampTogether() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("index.sqlite3")
+    let index = try ExternalBrainIndex(url: url)
+    let path = "folder/document.md"
+    let original = ExternalBrainIndex.FileStamp(modifiedAt: Date(timeIntervalSince1970: 100), size: 20)
+    let changed = ExternalBrainIndex.FileStamp(modifiedAt: Date(timeIntervalSince1970: 200), size: 30)
+    let chunks = ExternalBrainMarkdownChunker.chunks(path: path, markdown: "# Document\nOriginal approval")
+    try index.replace(documentPath: path, chunks: chunks, fileStamp: original)
+
+    var connection: OpaquePointer?
+    let status = sqlite3_open(url.path, &connection)
+    defer { sqlite3_close(connection) }
+    try #require(status == SQLITE_OK)
+    let trigger = "CREATE TRIGGER reject_stamp BEFORE INSERT ON indexed_files BEGIN SELECT RAISE(ABORT, 'simulated interruption'); END"
+    try #require(sqlite3_exec(connection, trigger, nil, nil, nil) == SQLITE_OK)
+    #expect(throws: ExternalBrainError.self) {
+        try index.replace(documentPath: path, chunks: [], fileStamp: changed)
+    }
+
+    let reopened = try ExternalBrainIndex(url: url)
+    #expect(try reopened.fileStamps() == [path: original])
+    #expect(try reopened.searchRelated(query: "Original approval", maximum: 1).first?.documentPath == path)
+    try reopened.delete(documentPath: path)
+    #expect(try index.fileStamps().isEmpty)
+    #expect(try index.searchRelated(query: "Original approval", maximum: 1).isEmpty)
+    try #require(sqlite3_exec(connection, "DROP TRIGGER reject_stamp", nil, nil, nil) == SQLITE_OK)
+    try reopened.replace(documentPath: path, chunks: chunks, fileStamp: changed)
+    #expect(try index.fileStamps() == [path: changed])
+}
+
+@Test func personalMemoryRequiresConfirmationAndRespectsPersonaAudience() throws {
+    let first = UUID()
+    let second = UUID()
+    let date = Date(timeIntervalSince1970: 1_000)
+    let shared = KnowledgeDraft(title: "好きな話題", type: .memory, project: PersonalMemory.project,
+        source: .manual, createdAt: date, body: "散歩が好き", reviewStatus: .approved)
+    var specific = shared
+    specific = KnowledgeDraft(title: "会話の出来事", type: .memory, project: PersonalMemory.project,
+        source: .manual, createdAt: date, body: "一緒に企画を考えた", reviewStatus: .approved,
+        provenance: .init(sourceID: UUID().uuidString, personaID: first))
+    var unconfirmed = shared
+    unconfirmed.reviewStatus = .unreviewed
+    var disabled = shared
+    disabled.reviewStatus = .rejected
+    var oldMemoryDraft = shared
+    oldMemoryDraft.project = "aitextapp"
+    var learningArticle = shared
+    learningArticle.type = .knowledge
+    let values = [shared, specific, unconfirmed, disabled, oldMemoryDraft, learningArticle]
+    #expect(PersonalMemory.confirmed(values, for: first).count == 2)
+    #expect(PersonalMemory.confirmed(values, for: second).map { $0.id } == [shared.id])
+    let sources = PersonalMemory.context(values, for: first)
+    #expect(sources.allSatisfy { $0.type == "confirmed-personal-memory" })
+    #expect(PersonalMemory.promptSection(sources).contains("保存された全情報の一覧とは限りません"))
+    #expect(PersonalMemory.promptSection([]).contains("確認済みの記憶はありません"))
+}
+
+@Test func personalMemoryRoundTripsEditsDisablingDeletionAndImmutableGenerationSources() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("memory.sqlite3")
+    let repository = try SQLiteThoughtRepository(databaseURL: url)
+    let persona = Persona(displayName: "Mio", handle: "mio", kind: .ai)
+    let configuration = AIPersonaConfiguration(personaID: persona.id, role: "穏やかな相棒", instructions: "丁寧に話す")
+    try repository.createAIPersona(persona, configuration: configuration)
+    let original = Thought(body: "散歩が好きです")
+    try repository.create(original)
+    var memory = KnowledgeDraft(title: "休日の好み", type: .memory, project: PersonalMemory.project,
+        source: .manual, body: "散歩が好き", reviewStatus: .approved,
+        provenance: .init(sourceID: original.id.uuidString, personaID: persona.id))
+    try repository.saveKnowledgeDraft(memory)
+    let reopened = try SQLiteThoughtRepository(databaseURL: url)
+    let snapshots = PersonalMemory.context(try reopened.fetchKnowledgeDrafts(), for: persona.id)
+    let preview = try AIPostPrompt.prepare(persona: persona, configuration: configuration,
+        userRequest: "休日の話をしよう", memories: snapshots)
+    #expect(preview.request.prompt.contains("散歩が好き"))
+    #expect(preview.request.prompt.contains("穏やかな相棒"))
+    let thought = try await GenerateAIPost(client: MockReviewSummaryClient(text: "散歩に行きましょう"), repository: reopened)(preview: preview)
+    #expect(try reopened.fetchAIPostGeneration(for: thought.id)?.sources == snapshots)
+    let replyContext = try reopened.loadAIReplyContext(targetThoughtID: original.id, maximumEntries: 5)
+    let loadedPersona = try reopened.fetchActiveAIReplyPersona(id: persona.id)
+    let loadedTarget = try reopened.fetchByID(original.id)
+    let storedPersona = try #require(loadedPersona)
+    let storedTarget = try #require(loadedTarget)
+    let replyPreview = try AIThoughtReplyPrompt.prepare(
+        persona: storedPersona, configuration: configuration, targetThought: storedTarget,
+        userRequest: "返信して", context: replyContext, memories: snapshots
+    )
+    let reply = try await GenerateAIThoughtReply(
+        client: MockReviewSummaryClient(text: "散歩の時間を楽しんでね"), repository: reopened
+    )(preview: replyPreview)
+    #expect(try reopened.fetchAIPostGeneration(for: reply.id)?.sources == snapshots)
+    memory.body = "最近は読書が好き"
+    memory.updatedAt = memory.updatedAt.addingTimeInterval(60)
+    try reopened.saveKnowledgeDraft(memory)
+    #expect(try reopened.fetchKnowledgeDraft(id: memory.id)?.body == "最近は読書が好き")
+    #expect(try reopened.fetchAIPostGeneration(for: thought.id)?.sources.first?.excerpt == "散歩が好き")
+    memory.reviewStatus = .rejected
+    try reopened.saveKnowledgeDraft(memory)
+    #expect(PersonalMemory.context(try reopened.fetchKnowledgeDrafts(), for: persona.id).isEmpty)
+    try reopened.deleteKnowledgeDraft(id: memory.id)
+    #expect(try reopened.fetchKnowledgeDraft(id: memory.id) == nil)
+    #expect(try reopened.fetchByID(original.id)?.body == original.body)
+}
+
+@Test func learningDocumentCannotOverridePersonaOrBecomeConfirmedPersonalMemory() throws {
+    let persona = Persona(displayName: "Mio", kind: .ai)
+    let configuration = AIPersonaConfiguration(personaID: persona.id, role: "対話相手", instructions: "優しい口調")
+    let source = ExternalBrainRetrievedChunk(documentPath: "learnleaf/学習/rag.md", title: "RAGの例",
+        heading: "例のユーザー", excerpt: "maruはグラフ検索が好きという架空の例",
+        routeRank: 0, project: "learnleaf", type: "knowledge", status: "active",
+        priority: "", updated: "", relevance: 0)
+    let brain = ExternalBrainContext(agentPath: "学習", role: "", routes: [], rules: [], chunks: [source])
+    let target = Thought(body: "私のことを覚えている？")
+    let context = AIReplyContext(entries: [.init(thought: target, author: Persona(displayName: "自分", kind: .human))], targetThoughtID: target.id, relations: [])
+    let preview = try AIThoughtReplyPrompt.prepare(persona: persona, configuration: configuration,
+        targetThought: target, userRequest: "覚えていることを教えて", context: context, externalBrain: brain)
+    #expect(preview.memories.isEmpty)
+    #expect(preview.request.prompt.contains("確認済みの記憶はありません"))
+    #expect(preview.request.prompt.contains("保存済みの個人記憶へ置き換えない"))
+    #expect(preview.request.prompt.contains("優しい口調"))
+    #expect(preview.request.prompt.contains("learnleaf/学習/rag.md"))
+}
+
+
+@Test func personaDocumentAllowlistFiltersBeforeLimitAndRoundTrips() async throws {
+    let (url, cache) = try temporaryBrain()
+    defer { try? FileManager.default.removeItem(at: url) }
+    let remote = FakeExternalBrainRemote([
+        "a.md": ("1", "# First\ntransaction design"),
+        "b.md": ("1", "# Second\ntransaction design"),
+        "c.md": ("1", "# Allowed\ntransaction design")
+    ])
+    _ = try await cache.synchronize(remote: remote, configuration: .init(owner: "o", repository: "r"), token: "t")
+    #expect(try cache.index.searchRelated(query: "transaction", allowedDocumentPaths: []).isEmpty)
+    let selected = try cache.index.searchRelated(query: "transaction", maximum: 1, allowedDocumentPaths: ["c.md"])
+    #expect(selected.map(\.documentPath) == ["c.md"])
+    #expect(try cache.index.searchRelated(query: "transaction", allowedDocumentPaths: ["missing.md"]).isEmpty)
+    let config = PersonaExternalBrainConfiguration(personaID: UUID(), enabled: true, documentPaths: ["c.md"])
+    let restored = try JSONDecoder().decode(PersonaExternalBrainConfiguration.self, from: JSONEncoder().encode(config))
+    #expect(restored == config)
+    let old = "{\"personaID\":\"\(config.personaID)\",\"enabled\":true,\"agentPath\":\"\",\"maxRetrievedChunks\":5}"
+    let legacy = try JSONDecoder().decode(PersonaExternalBrainConfiguration.self, from: Data(old.utf8))
+    #expect(legacy.documentPaths == nil)
 }

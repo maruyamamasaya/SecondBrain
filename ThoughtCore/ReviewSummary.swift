@@ -48,20 +48,49 @@ public struct ReviewSummaryRequest: Equatable, Sendable {
     public let provider: AIProvider
     public let generationProfile: AIGenerationProfile
     public let model: String?
+    public let webSearch: Bool
 
     public init(
         prompt: String,
         usageContext: AIAPIUsageContext? = nil,
-        provider: AIProvider = .gemini,
+        provider: AIProvider = .openAI,
         generationProfile: AIGenerationProfile = .reviewSummary,
-        model: String? = nil
+        model: String? = nil,
+        webSearch: Bool = false
     ) {
         self.prompt = prompt
         self.usageContext = usageContext
         self.provider = provider
         self.generationProfile = generationProfile
         self.model = model
+        self.webSearch = webSearch
     }
+}
+
+/// モデルのtoken上限とは別の、送信前に適用するアプリ共通の入力予算。
+/// 超過時は本文・参照資料を黙って切り捨てず、通信前に中止する。
+public struct AIRequestInputBudget: Equatable, Sendable {
+    public let maximumCharacters: Int
+    public let maximumUTF8Bytes: Int
+
+    public init(profile: AIGenerationProfile) {
+        switch profile {
+        case .concisePersona, .weeklyPlan: maximumCharacters = 64_000
+        case .dailySummary, .knowledgeDraft, .reviewSummary, .weeklySummary: maximumCharacters = 128_000
+        }
+        maximumUTF8Bytes = maximumCharacters * 4
+    }
+
+    public func validate(_ prompt: String) throws {
+        guard prompt.utf8.count <= maximumUTF8Bytes, prompt.count <= maximumCharacters else {
+            throw ReviewSummaryServiceError.inputTooLarge
+        }
+    }
+}
+
+public extension ReviewSummaryRequest {
+    var inputBudget: AIRequestInputBudget { .init(profile: generationProfile) }
+    func validateInputBudget() throws { try inputBudget.validate(prompt) }
 }
 
 public struct ReviewSummaryPreview: Identifiable, Equatable, Sendable {
@@ -92,12 +121,14 @@ public struct ReviewSummaryResponse: Equatable, Sendable {
     public let provider: String
     public let model: String
     public let tokenUsage: AIAPITokenUsage?
+    public let citedURLs: [URL]
 
-    public init(text: String, provider: String, model: String, tokenUsage: AIAPITokenUsage? = nil) {
+    public init(text: String, provider: String, model: String, tokenUsage: AIAPITokenUsage? = nil, citedURLs: [URL] = []) {
         self.text = text
         self.provider = provider
         self.model = model
         self.tokenUsage = tokenUsage
+        self.citedURLs = citedURLs
     }
 }
 
@@ -146,7 +177,7 @@ public enum AIGenerationProfile: String, Equatable, Sendable {
 
     public var maxOutputTokens: Int {
         switch self {
-        case .concisePersona: 1_024
+        case .concisePersona: 8_192
         case .reviewSummary: 2_048
         case .knowledgeDraft: 4_096
         case .dailySummary: 8_192
@@ -170,6 +201,7 @@ public enum ReviewSummaryServiceError: Error, LocalizedError, Equatable, Sendabl
     case openAIAuthentication
     case appCheck
     case rateLimited
+    case inputTooLarge
     case network
     case api
 
@@ -183,6 +215,8 @@ public enum ReviewSummaryServiceError: Error, LocalizedError, Equatable, Sendabl
             "OpenAI API keyを認証できませんでした。キーを確認または再発行してください。"
         case .appCheck:
             "App Checkを確認できませんでした。設定またはDebug tokenを確認してください。"
+        case .inputTooLarge:
+            "送信内容が上限を超えています。対象期間・依頼文・参照資料を減らしてください。原文は変更していません。"
         case .rateLimited:
             "AI要約の利用上限に達しました。時間をおいて再試行してください。"
         case .network:
@@ -224,6 +258,11 @@ public struct ProviderRoutingReviewSummaryClient: ReviewSummaryClient {
     }
 
     public func generateSummary(_ request: ReviewSummaryRequest) async throws -> ReviewSummaryResponse {
+        try request.validateInputBudget()
+        return try await route(request)
+    }
+
+    private func route(_ request: ReviewSummaryRequest) async throws -> ReviewSummaryResponse {
         switch request.provider {
         case .gemini: try await gemini.generateSummary(request)
         case .openAI: try await openAI.generateSummary(request)
@@ -254,6 +293,7 @@ public struct FirebaseReviewSummaryClient: ReviewSummaryClient {
     }
 
     public func generateSummary(_ request: ReviewSummaryRequest) async throws -> ReviewSummaryResponse {
+        try request.validateInputBudget()
         guard let text = try await transport.generateContent(
             prompt: request.prompt,
             modelName: modelName,
@@ -288,9 +328,9 @@ public enum ReviewSummaryError: Error, LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .noThoughts: "要約するThoughtがありません。"
+        case .noThoughts: "要約する投稿がありません。"
         case .emptyResponse: "AIから要約文を取得できませんでした。"
-        case .stalePreview: "確認後にThoughtが変更されました。"
+        case .stalePreview: "確認後に投稿が変更されました。"
         }
     }
 }

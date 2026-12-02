@@ -6,13 +6,14 @@ public struct ThoughtTimeline: Sendable {
     public private(set) var thoughts: [Thought]
     public private(set) var hasMore: Bool
 
-    public init(repository: any ThoughtRepository, pageSize: Int = 50) throws {
+    public init(repository: any ThoughtRepository, pageSize: Int = 30, initialCount: Int? = nil) throws {
         precondition(pageSize > 0)
         self.repository = repository
         self.pageSize = pageSize
-        let page = try repository.fetchTimelinePage(limit: pageSize + 1, before: nil)
-        thoughts = Array(page.prefix(pageSize))
-        hasMore = page.count > pageSize
+        let visibleCount = max(pageSize, initialCount ?? pageSize)
+        let page = try repository.fetchTimelinePage(limit: visibleCount + 1, before: nil)
+        thoughts = Array(page.prefix(visibleCount))
+        hasMore = page.count > visibleCount
     }
 
     @discardableResult

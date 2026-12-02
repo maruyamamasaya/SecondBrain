@@ -1,0 +1,17 @@
+{
+  "mode": "built-in image_gen",
+  "assets": [
+    {
+      "name": "nagi_kagoshima",
+      "prompt": "Use case: illustration-story. Asset type: square profile icon for SecondBrain Japanese personal AI workspace. Create exactly ONE original fictional adult character portrait, not a real person or existing anime/VTuber. Nagi, a calm, reliable adult woman who introduces Kagoshima's weather, volcano and local-government news. Dark navy-blue shoulder-length hair with a softly windswept side part, gentle clear sea-green eyes, a composed reassuring smile. Ivory collared shirt, muted deep teal lightweight jacket, a tiny understated camellia-shaped coral brooch suggesting southern Japan, no official insignia. Backdrop: very soft pale sea-mist turquoise, a barely suggested distant Sakurajima mountain silhouette near the lower edge, no smoke, no eruption or dramatic disaster scene. Quiet coastal light, attentive thoughtful presence. Style: polished contemporary Japanese anime portrait, clean fine linework, soft painterly shading, detailed expressive eyes and hair, mature warm professional appearance consistent with a personal AI character icon collection. Head and shoulders, face large and centered, entire hair crown visible, generous circular-crop-safe margin, readable at 44 pixels. Opaque simple background. No text, letters, logos, watermark, extra people, hands or busy scenery.",
+      "png": "nagi_kagoshima.png",
+      "jpeg": "nagi_kagoshima.jpg"
+    },
+    {
+      "name": "machi_shinagawa",
+      "prompt": "Use case: illustration-story. Asset type: square profile icon for SecondBrain Japanese personal AI workspace. Create exactly ONE original fictional adult character portrait, not a real person or existing anime/VTuber. Machi, an approachable adult woman who introduces Shinagawa Ward's local government, disaster preparedness and everyday neighborhood information. Warm chestnut short bob with a tidy soft side sweep, friendly brown eyes, subtle thin round glasses, open small smile. Cream knit top under a muted warm mustard casual jacket, a small understated blue-green scarf at her collar. Backdrop: pale warm cream with a very subtle blurred suggestion of a waterside city neighborhood, modern low-rise shapes and a hint of greenery, abstract and quiet, no detailed landmarks. Soft morning urban light. Dependable, practical and welcoming, a neighborly guide rather than an official spokesperson. Style: polished contemporary Japanese anime portrait, clean fine linework, soft painterly shading, detailed expressive eyes and hair, mature warm professional appearance consistent with a personal AI character icon collection. Slight three-quarter angle, head and shoulders, face large and centered, entire hair crown visible, generous circular-crop-safe margin, readable at 44 pixels. Opaque simple background. No text, letters, logos, watermark, official insignia, extra people, hands or busy scenery.",
+      "png": "machi_shinagawa.png",
+      "jpeg": "machi_shinagawa.jpg"
+    }
+  ]
+}

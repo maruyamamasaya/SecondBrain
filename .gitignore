@@ -4,3 +4,6 @@ DerivedData/
 *.xcuserstate
 xcuserdata/
 GoogleService-Info.plist
+
+# 個人設定の退避・認証用のローカル作業領域
+.local/

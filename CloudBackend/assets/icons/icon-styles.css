@@ -1,0 +1,16 @@
+
+/* 同梱SVGのアイコン。文字ラベルとフォーカス表示は維持する。 */
+.icon-definitions{position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}
+.ui-icon{display:inline-block;width:1.1em;height:1.1em;min-width:1.1em;vertical-align:-.2em;margin-inline-end:.45em;flex-shrink:0;pointer-events:none}
+h1>.ui-icon,h2>.ui-icon,h3>.ui-icon{color:var(--accent,#78e2f5)}
+.workspace-nav .ui-icon{width:18px;height:18px;min-width:18px}
+.stream-actions .ui-icon{width:19px;height:19px;margin:0;vertical-align:middle}
+.stream-actions button:last-child .ui-icon{width:16px;height:16px;margin-inline-end:4px}
+.stream-actions button[aria-pressed="true"]>.ui-icon{fill:currentColor}
+.aws-icon{display:inline-block;width:32px;height:32px;min-width:32px;vertical-align:middle;margin-inline-end:8px;flex-shrink:0;pointer-events:none;border-radius:4px}
+.flow-steps strong{display:flex;align-items:center;flex-wrap:wrap;gap:6px}.flow-steps strong .aws-icon{width:40px;height:40px;min-width:40px;margin-inline-end:0}
+.icon-credit{margin-inline-start:12px;font-size:.8rem}
+.workspace-panel,.workspace-panel [id]{scroll-margin-top:var(--workspace-nav-height,88px)}
+@media(min-width:761px){.social-left,.social-right{top:var(--workspace-nav-height,88px)}}
+.stream-actions button:has(>.ui-icon)>.action-icon{display:none}
+/* END EMBEDDED ICON STYLES */

@@ -1,0 +1,29 @@
+{
+  "mode": "built-in image_gen",
+  "assets": [
+    {
+      "name": "tsumugi_anime_news",
+      "prompt": "Use case: illustration-story. Asset type: square profile avatar for SecondBrain, a Japanese personal AI workspace. Create ONE original character portrait, not a sheet or collage. Tsumugi, an original adult female anime-news curator. Warm chestnut short bob with one subtle side braid and a tiny amber hairpin; bright amber eyes, attentive cheerful smile. Cream shirt, soft coral cardigan, restrained film-frame shaped lapel pin. Slight three-quarter view facing right. Pale apricot background with a few very soft abstract light spots. Approachable, lively, clear face. Style: polished contemporary Japanese anime illustration, clean fine line art, softly shaded painterly color, tasteful detailed eyes and hair. Composition: square 1:1 head-and-shoulders portrait; head fills about 65 percent of frame, whole hair crown visible with generous safe margins, face centered and readable at 44 pixels and inside a circular crop; clean silhouette, shoulders contained. Soft natural studio light, opaque simple background. This is an independent fictional curator, not a real person and not an existing anime or VTuber character. No text, lettering, names, watermark, brand logos, hand gestures, extra faces, or busy scenery.",
+      "png": "tsumugi_anime_news.png",
+      "jpeg": "tsumugi_anime_news.jpg"
+    },
+    {
+      "name": "aya_anime_column",
+      "prompt": "Use case: illustration-story. Asset type: square profile avatar for SecondBrain, a Japanese personal AI workspace. Create ONE original character portrait, not a sheet or collage. Aya, an original adult female animation-production columnist. Dark plum shoulder-length hair loosely gathered at the nape with a few graceful strands; thoughtful violet eyes, small thin round glasses; calm gentle smile. Muted sage knit over cream collared shirt, tiny graphite-pencil-shaped brooch. Slight three-quarter view facing left. Quiet pale sage background with extremely subtle blurred sketch-sheet shapes. Intelligent, warm, observant rather than severe. Style: polished contemporary Japanese anime illustration, clean fine line art, softly shaded painterly color, tasteful detailed eyes and hair. Composition: square 1:1 head-and-shoulders portrait; head fills about 65 percent of frame, whole hair crown visible with generous safe margins, face centered and readable at 44 pixels and inside a circular crop; clean silhouette, shoulders contained. Soft natural studio light, opaque simple background. This is an independent fictional curator, not a real person and not an existing anime or VTuber character. No text, lettering, names, watermark, brand logos, hand gestures, extra faces, or busy scenery.",
+      "png": "aya_anime_column.png",
+      "jpeg": "aya_anime_column.jpg"
+    },
+    {
+      "name": "sui_vtuber_news",
+      "prompt": "Use case: illustration-story. Asset type: square profile avatar for SecondBrain, a Japanese personal AI workspace. Create ONE original character portrait, not a sheet or collage. Sui, an original adult female virtual-creator news navigator. Airy blue-black asymmetric short hair, turquoise eyes, friendly confident smile. Small modern silver ear cuff, navy jacket over an off-white top, tiny turquoise geometric hair clip. Three-quarter view looking slightly up toward right. Pale ice-blue background with very subtle abstract broadcast light dots. Fresh, composed, energetic, recognizably different from a fantasy idol. Style: polished contemporary Japanese anime illustration, clean fine line art, softly shaded painterly color, tasteful detailed eyes and hair. Composition: square 1:1 head-and-shoulders portrait; head fills about 65 percent of frame, whole hair crown visible with generous safe margins, face centered and readable at 44 pixels and inside a circular crop; clean silhouette, shoulders contained. Soft natural studio light, opaque simple background. This is an independent fictional curator, not a real person and not an existing anime or VTuber character. No text, lettering, names, watermark, brand logos, hand gestures, extra faces, or busy scenery.",
+      "png": "sui_vtuber_news.png",
+      "jpeg": "sui_vtuber_news.jpg"
+    },
+    {
+      "name": "kana_vtuber_music",
+      "prompt": "Use case: illustration-story. Asset type: square profile avatar for SecondBrain, a Japanese personal AI workspace. Create ONE original character portrait, not a sheet or collage. Kana, an original adult female virtual-music curator. Long softly wavy muted rose-brown hair draped over one shoulder, warm hazel eyes, soft joyful smile. Simple over-ear cream headphones resting around her neck, dusty lavender blouse. Three-quarter view facing slightly left. Pale lavender background with subtle warm bokeh suggesting a listening room. Gentle, musical, welcoming. Style: polished contemporary Japanese anime illustration, clean fine line art, softly shaded painterly color, tasteful detailed eyes and hair. Composition: square 1:1 head-and-shoulders portrait; head fills about 65 percent of frame, whole hair crown visible with generous safe margins, face centered and readable at 44 pixels and inside a circular crop; clean silhouette, shoulders contained. Soft natural studio light, opaque simple background. This is an independent fictional curator, not a real person and not an existing anime or VTuber character. No text, lettering, names, watermark, brand logos, hand gestures, extra faces, or busy scenery.",
+      "png": "kana_vtuber_music.png",
+      "jpeg": "kana_vtuber_music.jpg"
+    }
+  ]
+}

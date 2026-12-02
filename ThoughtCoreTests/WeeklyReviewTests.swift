@@ -87,6 +87,6 @@ struct WeeklyReviewTests {
         #expect(savedPlan.provider == plan.provider)
         #expect(savedPlan.model == plan.model)
         #expect(savedPlan.promptVersion == plan.promptVersion)
-        #expect(SQLiteThoughtRepository.schemaVersion == 22)
+        #expect(SQLiteThoughtRepository.schemaVersion == 32)
     }
 }

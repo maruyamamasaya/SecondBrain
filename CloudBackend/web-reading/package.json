@@ -1,0 +1,24 @@
+{
+  "name": "secondbrain-web-reading",
+  "private": true,
+  "scripts": {
+    "build": "esbuild reading.jsx --bundle --minify --format=iife --target=es2020 --outfile=../admin/reading.js --legal-comments=eof",
+    "test": "node --test reading.test.cjs",
+    "build:learning": "esbuild ../web-learning/learning.jsx --bundle --minify --format=iife --target=es2020 --outfile=../admin/learning.js --legal-comments=eof",
+    "build:browser": "esbuild browser-ui.jsx --bundle --minify --format=iife --target=es2020 --outfile=../admin/browser-ui.js --legal-comments=eof",
+    "build:all": "npm run build && npm run build:learning && npm run build:browser && npm run build:views",
+    "test:browser": "node --test browser-ui.test.cjs",
+    "build:views": "node build-views.cjs"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "jsdom": "^26.1.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

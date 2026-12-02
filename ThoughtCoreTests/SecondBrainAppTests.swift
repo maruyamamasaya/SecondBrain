@@ -206,12 +206,12 @@ struct SecondBrainAppTests {
             let fetchedSharedMemo = try repository.fetchApp(id: SecondBrainDefaultApps.sharedMemoID)
             let sharedMemo = try #require(fetchedSharedMemo)
             try repository.updateApp(SecondBrainApp(id: sharedMemo.id, name: "編集済みShared Memo", description: sharedMemo.description, icon: sharedMemo.icon, kind: sharedMemo.kind, launchTarget: .webURL("https://example.com/custom/#/"), category: sharedMemo.category, isFavorite: false, sortOrder: 11, createdAt: sharedMemo.createdAt, updatedAt: sharedMemo.updatedAt.addingTimeInterval(1)))
-            #expect(SQLiteThoughtRepository.schemaVersion == 22)
+            #expect(SQLiteThoughtRepository.schemaVersion == 32)
         }
         try fixture.prepareV21KeepingOnlyApp(id: SecondBrainDefaultApps.sharedMemoID)
 
         let migrated = try fixture.repository()
-        #expect(try fixture.sqliteUserVersion() == 22)
+        #expect(try fixture.sqliteUserVersion() == SQLiteThoughtRepository.schemaVersion)
         #expect(try migrated.fetchAll().map(\.id).contains(thought.id))
         #expect(try migrated.fetchAllApps().count == 5)
         #expect(try migrated.fetchApp(id: SecondBrainDefaultApps.sharedMemoID)?.name == "編集済みShared Memo")
@@ -233,7 +233,7 @@ struct SecondBrainAppTests {
         try fixture.removeAppsTablesAndMarkV20()
 
         let migrated = try fixture.repository()
-        #expect(try fixture.sqliteUserVersion() == 22)
+        #expect(try fixture.sqliteUserVersion() == SQLiteThoughtRepository.schemaVersion)
         #expect(try migrated.fetchAll().contains(where: { $0.id == thought.id }))
         #expect(try migrated.fetchAllApps().map(\.id) == [SecondBrainDefaultApps.sharedMemoID, SecondBrainDefaultApps.myWikiID, SecondBrainDefaultApps.studyID, SecondBrainDefaultApps.studyAppID, SecondBrainDefaultApps.toolID])
     }
@@ -262,7 +262,7 @@ struct SecondBrainAppTests {
         )
         try migrated.saveWeeklySummary(summary)
 
-        #expect(try fixture.sqliteUserVersion() == 22)
+        #expect(try fixture.sqliteUserVersion() == SQLiteThoughtRepository.schemaVersion)
         #expect(try migrated.fetchAll().contains(where: { $0.id == thought.id }))
         #expect(try migrated.fetchWeeklySummary(weekStart: interval.start) == summary)
         #expect(try migrated.fetchAllApps().count == 5)
@@ -288,7 +288,7 @@ private struct AppFixture {
             throw SQLiteThoughtRepositoryError.open("test setup")
         }
         defer { sqlite3_close(database) }
-        let sql = "DROP TABLE secondbrain_default_app_seed_history; DELETE FROM secondbrain_apps WHERE id <> '\(id.uuidString)'; PRAGMA user_version = 21;"
+        let sql = "DROP TABLE secondbrain_default_app_seed_history; DELETE FROM secondbrain_apps WHERE id <> '\(id.uuidString)'; DROP TABLE IF EXISTS cloud_workspace_posts; DROP TABLE IF EXISTS cloud_persona_sync; PRAGMA user_version = 21;"
         guard sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK else {
             throw SQLiteThoughtRepositoryError.database(String(cString: sqlite3_errmsg(database)))
         }
@@ -300,7 +300,7 @@ private struct AppFixture {
             throw SQLiteThoughtRepositoryError.open("test setup")
         }
         defer { sqlite3_close(database) }
-        let sql = "DROP TABLE secondbrain_default_app_seed_history; DROP TABLE secondbrain_apps; PRAGMA user_version = 20;"
+        let sql = "DROP TABLE secondbrain_default_app_seed_history; DROP TABLE secondbrain_apps; DROP TABLE IF EXISTS cloud_workspace_posts; DROP TABLE IF EXISTS cloud_persona_sync; PRAGMA user_version = 20;"
         guard sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK else {
             throw SQLiteThoughtRepositoryError.database(String(cString: sqlite3_errmsg(database)))
         }
@@ -324,7 +324,7 @@ private struct AppFixture {
             throw SQLiteThoughtRepositoryError.open("test setup")
         }
         defer { sqlite3_close(database) }
-        let sql = "DROP TABLE secondbrain_default_app_seed_history; DROP TABLE secondbrain_apps; DROP TABLE weekly_plans; DROP TABLE weekly_summaries; PRAGMA user_version = 19;"
+        let sql = "DROP TABLE secondbrain_default_app_seed_history; DROP TABLE secondbrain_apps; DROP TABLE weekly_plans; DROP TABLE weekly_summaries; DROP TABLE IF EXISTS cloud_workspace_posts; DROP TABLE IF EXISTS cloud_persona_sync; PRAGMA user_version = 19;"
         guard sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK else {
             throw SQLiteThoughtRepositoryError.database(String(cString: sqlite3_errmsg(database)))
         }

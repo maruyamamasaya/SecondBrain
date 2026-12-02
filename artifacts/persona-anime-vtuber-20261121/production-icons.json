@@ -1,0 +1,42 @@
+[
+  {
+    "name": "アニメ新作便のつむぎ",
+    "id": "7a22a32a-89f5-5f39-84aa-21e7b91d5e89",
+    "revision": 2,
+    "icon": {
+      "sha256": "80189473b5d86e8f2f97098960c1117eb43b66f6468c6802c195726d67c98485",
+      "byteCount": 60742,
+      "mimeType": "image/jpeg"
+    }
+  },
+  {
+    "name": "アニメ制作ノートのあや",
+    "id": "4e56a88d-e411-5589-af68-918e3cb6f928",
+    "revision": 2,
+    "icon": {
+      "sha256": "0b7059bfd890e2b79dd1f0e05e9adf14dffe0e54a6574aec5e223dc4f8a9e71a",
+      "byteCount": 67586,
+      "mimeType": "image/jpeg"
+    }
+  },
+  {
+    "name": "VTuber通信のすい",
+    "id": "fa7f31cd-7c35-5c09-b904-541eeadc6cc1",
+    "revision": 2,
+    "icon": {
+      "sha256": "511c4fb390f99fac7987891f49d23db1f67cd12af77757620e6a0c1870bd37d5",
+      "byteCount": 54861,
+      "mimeType": "image/jpeg"
+    }
+  },
+  {
+    "name": "VTuber音楽便のかな",
+    "id": "c4d5478f-2145-57a7-b370-6257f0415031",
+    "revision": 2,
+    "icon": {
+      "sha256": "f542ecac45cf0809b457633c748a523882caf1408605629befa6e0cb6bdb509e",
+      "byteCount": 60157,
+      "mimeType": "image/jpeg"
+    }
+  }
+]

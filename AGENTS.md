@@ -2,6 +2,10 @@
 
 このリポジトリでは、ソースコード・設定・テストを実装状態の正本とします。文書と矛盾した場合は実物を再調査し、「実装上の事実」「意図された仕様」「過去の判断」「不具合」を区別して文書を直してください。
 
+## 用語方針
+
+- 画面・開発文書の名称は`TERMINOLOGY.md`に従う。投稿の旧称投稿／ツイート／思考メモを新しい表示名に使わない。内部識別子と履歴は保持する。
+
 ## 言語方針
 
 - ユーザー向けのアプリ内表示と開発ドキュメントは、プロンプトの言語にかかわらず日本語を基本とする。
@@ -9,13 +13,22 @@
 
 ## Project Context
 
-- **Project Name:** プロダクト名は`SecondBrain`。リポジトリ／Xcode project名は`AiTextApp_iOS`、現在のアプリ表示名は`SecondBrain`、Core package名は`ThoughtCore`。
-- **Purpose:** Thoughtを中核として、人間とAI Personaの会話、振り返り、Knowledge、External Brain、個人用Apps / Toolsへの入口を統合するiPhone向け個人用AIワークスペース。Thoughtは140文字以内の短文を基本とする。
+- **Project Name:** プロダクト名は`SecondBrain`。GitHubリポジトリ名は`SecondBrain`、Xcode projectは`AiTextApp.xcodeproj`、現在のアプリ表示名は`SecondBrain`、Core package名は`ThoughtCore`。
+- **Purpose:** 投稿（既存コードの`Thought`）を中核として、人間とAIペルソナの会話、振り返り、Knowledge、参照資料、個人用Apps / Toolsへの入口を統合するiPhone向け個人用AIワークスペース。本人の投稿は140文字以内、AIの投稿は最大4,000文字とする。
 - **Primary Stack:** Swift 5 language mode／Swift 6 package、SwiftUI、Combine、Foundation、SQLite、iOS 16以降、Xcode project + Swift Package。Firebase Apple SDKをapp targetで利用する。
-- **External Services / APIs:** GeminiはFirebase AI Logic + App Check、OpenAIは個人所有端末限定のResponses API直接接続、External Brain／KnowledgeはGitHub APIを利用する。OpenAI API keyとGitHub tokenはKeychainへ保存する。現時点で利用者アカウント、独自バックエンド、クラウド同期は持たない。Claude生成経路は未実装。
-- **Main Domains:** Thoughtの入力検証・Timeline・soft delete、Mention／Reply／Continuation／Conversation、AI Personaと生成、Daily Summary／Weekly Review／Journal、Tag／Search／Analytics、SQLite永続化・旧JSON migration・内部／外部backup・restore、Markdown／JSON Export、External Brain、Knowledge Draft／Review／Promote／Quality、iOS accessibility。
+- **External Services / APIs:** AWSは単一所有者のCognito認証、Lambda／DynamoDB／S3による自動投稿・資料管理とiOSのペルソナ連携・投稿差分取得を提供する。AWS用OpenAI keyはSecrets Manager、端末の手動生成・要約等の直接Responses API用keyはKeychainへ保存する。Macの選択フォルダは専用OAuth認証で資料差分同期する。GeminiのFirebase AI Logic + App Check、旧参照資料／KnowledgeのGitHub互換実装は保持するが、通常生成はOpenAI、通常資料取得はiCloud／AWSを使う。複数利用者向けアカウント・全データの双方向同期・Claude生成は未実装。
+- **Main Domains:** 投稿の入力検証・Timeline・soft delete、Mention／Reply／Continuation／Conversation、AIペルソナと生成、日次サマリー／週間レビュー／Journal、Tag／Search／Analytics、SQLite永続化・旧JSON migration・内部／外部backup・restore、Markdown／JSON Export、参照資料、ナレッジ下書き／Review／Promote／Quality、iOS accessibility。
 - **Expected Work:** 上記領域のiOS UI、ドメイン／repository、外部API境界、秘密情報管理、データ保全、テスト、ドキュメント、運用改善。Apps / Tools Hub、AI派生情報、同期、共有など、SecondBrainの目的に沿う新領域も追加調査のうえ対象になり得る。
 - **Clearly Unrelated Examples:** 別製品固有のNext.js管理画面やWebゲーム、Android専用画面、別サービス固有のDB table／route、存在しない別プロジェクト名・固有class・固有directoryを前提にした変更。この例は新機能を制限するホワイトリストではない。
+
+## Web開発方針
+
+- Webの新規画面・大きな改修はReactを基本とし、ビルドした静的ファイルを既存のS3＋CloudFrontから配信する。
+- 認証・投稿保存・AI生成・秘密情報を使う処理は既存のCognito／API Gateway／Lambda／DynamoDB等へ接続する。ブラウザへ秘密情報を埋め込まない。
+- 現行WebはReact（共通操作・AI／資料／投稿一覧・統計・主要画面／非制御フォーム・AIブログ／AIレター・学習）の表示層と、既存HTML／JavaScript／CSS・保存controller／互換adapterの併用構成。移行範囲と手順は`CloudBackend/web-reading/README.md`を参照。小さな修正のたびに全面移行せず、既存の認証・URL／履歴・入力途中の状態・保存データを保護して段階的に移行する。
+- Next.jsのサーバー実行や配信基盤変更は標準にしない。必要な要件が生じた時に既存AWSでの対応と比較し、設計判断を記録する。
+- アニメーション・画面遷移・ドラッグ操作等はブラウザ側で実装できる。動きだけを理由に配信基盤を変更しない。読みやすさ・操作応答・モバイル性能を優先し、動きを減らす設定（prefers-reduced-motion）に対応する。
+- 実装前に対象画面の目的・主要導線・読み込み／空／失敗／再試行・完了条件を整理する。詳細は[Decision 0030](decisions/0030-react-static-web.md)を参照。
 
 ## Project Context Guard
 
@@ -48,6 +61,24 @@ MISMATCHの場合は直ちに作業を停止し、次を行いません。
 - 原則としてGit root外のファイル、および隣接・別リポジトリを読み書き・変更しません。
 - ユーザーが別リポジトリの操作を明示的に依頼した場合だけ、その対象と境界を確認してから例外として扱います。
 - pathや作業対象に疑義がある場合は変更せず、追加調査またはユーザー確認を行います。
+
+## 開発の5原則
+
+作業範囲ゲートで対象を判定したうえで、新規依頼・追加指示・作業再開のたびに、着手前に以下の本文を必ず読む。範囲内のすべての依頼で、開発上の最優先原則としてこの順に実行する。
+
+1. **まずすべての前提を疑う。** 達成したい目的、要求の根拠、現状との一致を確認する。
+2. **まず不要な部品と作業をなくす。** 目的に不要な機能、依存、手順を作業対象から外す。既存の原本、データ、証跡は保全する。
+3. **残ったものを簡単にする。** 必要な機能と工程を、要件を満たす最も単純な構成にする。
+4. **必要な検証・保全を満たし、作業時間を極端に短くする。** 変更範囲に必要な検証に絞り、既存の手順を活用する。
+5. **自動化は再実行可能なスクリプトにして実施する。** 既存のスクリプトを優先し、実行後は結果を期待値と照合する。
+
+## 課題・文書管理
+
+- 変更前に[SecondBrainの課題表](QUALITY_BACKLOG.md)で既存IDと詳細原本を確認する。該当する課題がなければ起票する。複数プロジェクトに関係する課題は原本の担当を一つ決める。
+- 詳細は担当プロジェクトのMDを正本とする。AIは作業前にMDを読み、要求・判断理由・仕様・検証結果・未検証の範囲を記録する。実装済み、合意のみ、未検証を区別する。原本を先に更新し、一覧を揃える。
+- スプレッドシートとHTMLは人向けの要約・索引とする。説明セル・段落・項目ごとの表示文字数は原則120文字以内とし、詳細が載るMDの参照を添える。共通課題表を使う場合は、1課題1行にID・プロジェクト・要約・状態・原本参照を載せ、詳細欄も改行のない1行要約にする。
+- 既存資料を要約する際は、詳細をMDへ移し、内容と参照の一致を確認してから要約する。既存のID、原本、データ、証跡を保全する。
+- CodexとClaude Codeは同じMD原本を参照する。共通ルール変更時はこの文書と[Claude Codeの入口](CLAUDE.md)の参照先を確認する。
 
 ## 作業開始時
 
@@ -111,7 +142,7 @@ iOS／macOSプロジェクトの検証では、Macのストレージ消費を最
 
 ## 作業終了時
 
-変更に応じて `TESTING.md` から lint、typecheck、unit/integration/E2E test、buildを選んで実行します。その後、次を必要な場合だけ更新します。
+変更に応じて `TESTING.md` から必要な検証を選び、実行結果、差分、未検証範囲を確認します。その後、次を必要な場合だけ更新します。
 
 - 毎回: `sessions/` に簡潔な作業記録を残す。
 - 状態変更: `CURRENT.md`

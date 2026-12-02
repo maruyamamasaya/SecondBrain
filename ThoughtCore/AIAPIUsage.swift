@@ -1,6 +1,7 @@
 import Foundation
 
 public enum AIAPIFeature: String, CaseIterable, Codable, Sendable {
+    case aiLetter
     case personaPost
     case thoughtReply
     case dailySummary
@@ -10,9 +11,10 @@ public enum AIAPIFeature: String, CaseIterable, Codable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .personaPost: "AIペルソナの投稿"
+        case .aiLetter: "AIレター"
+        case .personaPost: "AIの投稿"
         case .thoughtReply: "AIからの返信"
-        case .dailySummary: "デイリーサマリー"
+        case .dailySummary: "日次サマリー"
         case .weeklySummary: "週間サマリー"
         case .weeklyPlan: "次週プラン"
         case .knowledgeDraft: "ナレッジ下書き"
@@ -30,7 +32,7 @@ public enum AIAPIErrorCategory: String, Codable, Sendable {
     case openAIKeyMissing = "openai_key_missing"
     case openAIAuthentication = "openai_authentication"
     case emptyResponse = "empty_response", invalidResponse = "invalid_response"
-    case responseTooLong = "response_too_long", unknown
+    case responseTooLong = "response_too_long", inputTooLarge = "input_too_large", unknown
 
     public static func classify(_ error: Error) -> Self {
         if error is CancellationError { return .unknown }
@@ -40,6 +42,7 @@ public enum AIAPIErrorCategory: String, Codable, Sendable {
             case .openAIKeyMissing: return .openAIKeyMissing
             case .openAIAuthentication: return .openAIAuthentication
             case .appCheck: return .appCheck
+            case .inputTooLarge: return .inputTooLarge
             case .rateLimited: return .rateLimit
             case .network: return .network
             case .api: return .unknown
@@ -145,6 +148,12 @@ public struct AIAPIUsageAnalytics: Equatable, Sendable {
     public let inputCharacters, outputCharacters: Int
     public let inputTokens, outputTokens: Int?
     public let tokenizedCallCount: Int
+    public let openAICallCount: Int
+    public let openAIPricedCallCount: Int
+    public let openAIEstimatedUSD: Double?
+    public var openAICallShare: Double? {
+        callCount == 0 ? nil : Double(openAICallCount) / Double(callCount)
+    }
     public let averageLatencyMilliseconds: Int?
     public let externalBrainCallCount: Int
     public let externalBrainRate: Double
@@ -175,10 +184,26 @@ public struct LoadAIAPIUsageAnalytics: Sendable {
             }.sorted { $0.calls == $1.calls ? $0.name < $1.name : $0.calls > $1.calls }
         }
         let tokenized = records.filter { $0.inputTokens != nil && $0.outputTokens != nil }
+        let openAICalls = records.filter { $0.provider == AIProvider.openAI.rawValue }
+        let estimatedCosts = openAICalls.compactMap { record -> Double? in
+            guard let input = record.inputTokens, let output = record.outputTokens else { return nil }
+            let rates: (input: Double, output: Double)
+            // OpenAI standard text rates in USD per million tokens, checked 2026-11-17.
+            // Historical telemetry has no cached input count, so use the uncached rate.
+            switch record.model {
+            case "gpt-5.6-luna": rates = (0.20, 1.20)
+            case "gpt-5.6-terra": rates = (2.00, 12.00)
+            default: return nil
+            }
+            let longContext = input > 272_000
+            let inputCost = Double(input) * rates.input * (longContext ? 2 : 1)
+            let outputCost = Double(output) * rates.output * (longContext ? 1.5 : 1)
+            return (inputCost + outputCost) / 1_000_000
+        }
         let latencies = records.compactMap(\.latencyMilliseconds)
         let brain = records.filter(\.externalBrainUsed)
         let daily = Dictionary(grouping: records, by: { calendar.startOfDay(for: $0.startedAt) }).map { day, values in AIAPIUsageDay(day: day, calls: values.count, inputCharacters: values.reduce(0) { $0 + $1.inputCharacters }, outputCharacters: values.reduce(0) { $0 + $1.outputCharacters }) }.sorted { $0.day < $1.day }
-        return AIAPIUsageAnalytics(period: period, todayCallCount: recent.filter { $0.startedAt >= todayStart }.count, sevenDayCallCount: recent.filter { $0.startedAt >= sevenStart }.count, monthCallCount: recent.filter { $0.startedAt >= monthStart }.count, callCount: records.count, successCount: records.filter { $0.status == .success }.count, failedCount: records.filter { $0.status == .failed }.count, cancelledCount: records.filter { $0.status == .cancelled }.count, inputCharacters: records.reduce(0) { $0 + $1.inputCharacters }, outputCharacters: records.reduce(0) { $0 + $1.outputCharacters }, inputTokens: tokenized.isEmpty ? nil : tokenized.compactMap(\.inputTokens).reduce(0, +), outputTokens: tokenized.isEmpty ? nil : tokenized.compactMap(\.outputTokens).reduce(0, +), tokenizedCallCount: tokenized.count, averageLatencyMilliseconds: latencies.isEmpty ? nil : latencies.reduce(0, +) / latencies.count, externalBrainCallCount: brain.count, externalBrainRate: records.isEmpty ? 0 : Double(brain.count) / Double(records.count), averageRetrievedChunkCount: brain.isEmpty ? nil : Double(brain.reduce(0) { $0 + $1.retrievedChunkCount }) / Double(brain.count), byFeature: counts({ $0.feature }, name: { $0.displayName }), byPersona: counts({ $0.personaID }, name: { names[$0] ?? "削除済みPersona" }), byModel: counts({ "\($0.provider) / \($0.model)" }, name: { $0 }), byError: counts({ $0.errorCategory }, name: { $0.rawValue }), daily: daily)
+        return AIAPIUsageAnalytics(period: period, todayCallCount: recent.filter { $0.startedAt >= todayStart }.count, sevenDayCallCount: recent.filter { $0.startedAt >= sevenStart }.count, monthCallCount: recent.filter { $0.startedAt >= monthStart }.count, callCount: records.count, successCount: records.filter { $0.status == .success }.count, failedCount: records.filter { $0.status == .failed }.count, cancelledCount: records.filter { $0.status == .cancelled }.count, inputCharacters: records.reduce(0) { $0 + $1.inputCharacters }, outputCharacters: records.reduce(0) { $0 + $1.outputCharacters }, inputTokens: tokenized.isEmpty ? nil : tokenized.compactMap(\.inputTokens).reduce(0, +), outputTokens: tokenized.isEmpty ? nil : tokenized.compactMap(\.outputTokens).reduce(0, +), tokenizedCallCount: tokenized.count, openAICallCount: openAICalls.count, openAIPricedCallCount: estimatedCosts.count, openAIEstimatedUSD: estimatedCosts.isEmpty ? nil : estimatedCosts.reduce(0, +), averageLatencyMilliseconds: latencies.isEmpty ? nil : latencies.reduce(0, +) / latencies.count, externalBrainCallCount: brain.count, externalBrainRate: records.isEmpty ? 0 : Double(brain.count) / Double(records.count), averageRetrievedChunkCount: brain.isEmpty ? nil : Double(brain.reduce(0) { $0 + $1.retrievedChunkCount }) / Double(brain.count), byFeature: counts({ $0.feature }, name: { $0.displayName }), byPersona: counts({ $0.personaID }, name: { names[$0] ?? "削除済みPersona" }), byModel: counts({ "\($0.provider) / \($0.model)" }, name: { $0 }), byError: counts({ $0.errorCategory }, name: { $0 == .inputTooLarge ? "送信前の入力上限" : $0.rawValue }), daily: daily)
     }
 }
 
@@ -191,25 +216,34 @@ public struct AIAPIUsageRecorder: Sendable {
 
     public func call<T: Sendable>(client: any ReviewSummaryClient, request: ReviewSummaryRequest, finish: @Sendable (ReviewSummaryResponse) async throws -> T) async throws -> T {
         guard let context = request.usageContext else {
+            try request.validateInputBudget()
             let response = try await client.generateSummary(request)
             return try await finish(response)
         }
-        let started = now(); var responseMetadata: (String, String, Int)?
+        let started = now(); var responseMetadata: ReviewSummaryResponse?
         do {
+            try request.validateInputBudget()
             let response = try await client.generateSummary(request)
-            responseMetadata = (response.provider, response.model, response.text.count)
+            responseMetadata = response
             let value = try await finish(response)
             let finished = now()
-            save(.init(startedAt: started, finishedAt: finished, feature: context.feature, personaID: context.personaID, provider: response.provider, model: response.model, status: .success, inputCharacters: request.prompt.count, outputCharacters: response.text.count, inputTokens: response.tokenUsage?.inputTokens, outputTokens: response.tokenUsage?.outputTokens, totalTokens: response.tokenUsage?.totalTokens, latencyMilliseconds: milliseconds(started, finished), externalBrainUsed: context.externalBrainUsed, retrievedChunkCount: context.retrievedChunkCount, sourceType: context.sourceType))
+            await save(.init(startedAt: started, finishedAt: finished, feature: context.feature, personaID: context.personaID, provider: response.provider, model: response.model, status: .success, inputCharacters: request.prompt.count, outputCharacters: response.text.count, inputTokens: response.tokenUsage?.inputTokens, outputTokens: response.tokenUsage?.outputTokens, totalTokens: response.tokenUsage?.totalTokens, latencyMilliseconds: milliseconds(started, finished), externalBrainUsed: context.externalBrainUsed, retrievedChunkCount: context.retrievedChunkCount, sourceType: context.sourceType))
             return value
         } catch {
             let finished = now(); let status: AIAPICallStatus = error is CancellationError ? .cancelled : .failed
             let fallbackProvider = request.provider == .gemini ? provider : request.provider.rawValue
             let fallbackModel = request.model ?? (request.provider == .gemini ? model : request.provider.defaultModel)
-            save(.init(startedAt: started, finishedAt: finished, feature: context.feature, personaID: context.personaID, provider: responseMetadata?.0 ?? fallbackProvider, model: responseMetadata?.1 ?? fallbackModel, status: status, inputCharacters: request.prompt.count, outputCharacters: responseMetadata?.2 ?? 0, latencyMilliseconds: milliseconds(started, finished), externalBrainUsed: context.externalBrainUsed, retrievedChunkCount: context.retrievedChunkCount, errorCategory: status == .failed ? .classify(error) : nil, sourceType: context.sourceType))
+            await save(.init(startedAt: started, finishedAt: finished, feature: context.feature, personaID: context.personaID, provider: responseMetadata?.provider ?? fallbackProvider, model: responseMetadata?.model ?? fallbackModel, status: status, inputCharacters: request.prompt.count, outputCharacters: responseMetadata?.text.count ?? 0, inputTokens: responseMetadata?.tokenUsage?.inputTokens, outputTokens: responseMetadata?.tokenUsage?.outputTokens, totalTokens: responseMetadata?.tokenUsage?.totalTokens, latencyMilliseconds: milliseconds(started, finished), externalBrainUsed: context.externalBrainUsed, retrievedChunkCount: context.retrievedChunkCount, errorCategory: status == .failed ? .classify(error) : nil, sourceType: context.sourceType))
             throw error
         }
     }
     private func milliseconds(_ start: Date, _ end: Date) -> Int { max(0, Int((end.timeIntervalSince(start) * 1_000).rounded())) }
-    private func save(_ record: AIAPIUsageRecord) { do { try repository.saveUsage(record) } catch { NSLog("AI usage telemetry save failed: %@", String(describing: type(of: error))) } }
+    private func save(_ record: AIAPIUsageRecord) async {
+        let repository = repository
+        // 取消後も取得済みの利用量を記録する。保存失敗でAPI呼出しをやり直さない。
+        await Task.detached(priority: .utility) {
+            do { try repository.saveUsage(record) }
+            catch { NSLog("AI usage telemetry save failed: %@", String(describing: type(of: error))) }
+        }.value
+    }
 }

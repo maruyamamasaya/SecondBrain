@@ -7,7 +7,7 @@ struct WeeklyReviewListView: View {
     var body: some View {
         List {
             Section {
-                Text("完了した月曜日〜日曜日のHuman Thoughtから、一週間の理解と次週プランを作ります。")
+                Text("完了した月曜日〜日曜日の本人の投稿から、一週間の理解と次週プランを作ります。")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             Section("過去12週間") {
@@ -29,7 +29,7 @@ struct WeeklyReviewListView: View {
             }
         }
         .themedScrollableBackground().themedScreen(.expressive)
-        .navigationTitle("週間振り返り").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("週間レビュー").navigationBarTitleDisplayMode(.inline)
     }
 
     private var weeks: [DateInterval] {
@@ -62,34 +62,35 @@ struct WeeklyReviewDetailView: View {
             if let summary = store.weeklySummary, summary.weekStart == interval.start {
                 if let saved = store.savedReflection(for: summary.weekStart, weekly: true) { SavedReflectionSection(draft: saved) }
                 else { WeeklySummarySections(summary: summary) }
-                Section { Button("編集・保存する") { reflectionDraft = store.reflectionDraft(for: summary) } }
+                Section { Button("編集・保存する") { Task { reflectionDraft = await store.reflectionDraft(for: summary) } } }
                 Section {
                     Button("次週プランの候補を作る") { Task { await store.generateWeeklyPlanDraft(from: summary); if store.weeklyPlanDraft != nil { showsPlanEditor = true } } }
-                        .disabled(store.isGeneratingWeeklyReview)
+                        .disabled(store.isGeneratingWeeklyReview || store.isPreparingWeeklySummary || store.isLoadingWeeklyReview)
                     if let plan = store.weeklyPlan { WeeklyPlanSections(plan: plan) }
                 } header: { Text("次の一週間") }
-                Section { Button("この週を再生成") { prepareSummary() }.disabled(store.isGeneratingWeeklyReview) }
+                Section { Button("この週を再生成") { prepareSummary() }.disabled(store.isGeneratingWeeklyReview || store.isPreparingWeeklySummary || store.isLoadingWeeklyReview) }
             } else {
                 Section {
                     Text("この週の週間サマリーはまだありません。").foregroundStyle(.secondary)
-                    Button("週間サマリーを作る") { prepareSummary() }.disabled(store.isGeneratingWeeklyReview)
+                    Button("週間サマリーを作る") { prepareSummary() }.disabled(store.isGeneratingWeeklyReview || store.isPreparingWeeklySummary || store.isLoadingWeeklyReview)
                 }
             }
             if store.isGeneratingWeeklyReview { Section { ProgressView("生成しています…") } }
             if let error = store.weeklyReviewError { Section { Text(error).foregroundStyle(.red) } }
         }
         .themedScrollableBackground().themedScreen(.expressive)
-        .navigationTitle("週間振り返り").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("週間レビュー").navigationBarTitleDisplayMode(.inline)
         .operationFeedback(store, scope: .weeklyReview, enabled: !showsSummaryPreview && !showsPlanEditor && reflectionDraft == nil)
         .onAppear { store.loadWeeklyReview(interval: interval); store.loadKnowledge() }
+        .onDisappear { if store.isPreparingWeeklySummary { store.cancelWeeklySummaryPreview() } }
         .sheet(item: $reflectionDraft) { ReflectionEditorView(store: store, initialDraft: $0) }
         .sheet(isPresented: $showsSummaryPreview, onDismiss: {
-            if opensReflectionAfterGeneration, let summary = store.weeklySummary, summary.weekStart == interval.start, store.weeklyReviewError == nil, summary.id != summaryIDBeforeGeneration { reflectionDraft = store.reflectionDraft(for: summary, reuseSaved: false) }
+            if opensReflectionAfterGeneration, let summary = store.weeklySummary, summary.weekStart == interval.start, store.weeklyReviewError == nil, summary.id != summaryIDBeforeGeneration { Task { reflectionDraft = await store.reflectionDraft(for: summary, reuseSaved: false) } }
             opensReflectionAfterGeneration = false
         }) { if let preview = store.weeklySummaryPreview { WeeklySummaryPreviewSheet(store: store, preview: preview, calendar: calendar) } }
         .sheet(isPresented: $showsPlanEditor) { if let draft = store.weeklyPlanDraft { WeeklyPlanEditor(store: store, draft: draft) } }
     }
-    private func prepareSummary() { summaryIDBeforeGeneration = store.weeklySummary?.id; opensReflectionAfterGeneration = true; store.prepareWeeklySummary(interval: interval, calendar: calendar); showsSummaryPreview = store.weeklySummaryPreview != nil }
+    private func prepareSummary() { summaryIDBeforeGeneration = store.weeklySummary?.id; opensReflectionAfterGeneration = true; Task { await store.prepareWeeklySummary(interval: interval, calendar: calendar); showsSummaryPreview = store.weeklySummaryPreview != nil } }
     private func day(_ date: Date) -> String { date.formatted(.dateTime.locale(Locale(identifier: "ja_JP")).year().month().day()) }
 }
 
@@ -101,7 +102,7 @@ private struct WeeklySummarySections: View {
         values("関心や考えの変化", summary.content.changes)
         values("繰り返し現れた話題", summary.content.recurringTopics)
         values("思考の発展", summary.content.thoughtDevelopments)
-        values("印象的なThought", summary.content.notableThoughts)
+        values("印象的な投稿", summary.content.notableThoughts)
         values("未解決の問い・気がかり", summary.content.unresolvedQuestions)
         Section("生成情報") { LabeledContent("対象", value: "\(summary.thoughtCount)件"); LabeledContent("生成元", value: "\(summary.provider) / \(summary.model)"); LabeledContent("生成日時", value: summary.createdAt.formatted()) }
     }
@@ -133,14 +134,15 @@ private struct WeeklySummaryPreviewSheet: View {
                         Text("完了すると確認・編集画面が開きます。").font(.footnote).foregroundStyle(.secondary)
                     }.accessibilityIdentifier("weeklySummaryGenerationProgress")
                 }
-                Section("送信内容") { LabeledContent("Human Thought", value: "\(preview.thoughts.count)件"); LabeledContent("文字数", value: "\(preview.thoughts.reduce(0) { $0 + $1.body.count })文字"); LabeledContent("AI", value: "OpenAI / \(ReviewSummaryAIConfiguration.weeklyReviewModelName) / medium") }
-                Section("対象Thought") { ForEach(preview.thoughts) { Text($0.body) } }
+                Section("送信内容") { LabeledContent("本人の投稿", value: "\(preview.thoughts.count)件"); LabeledContent("本文の文字数", value: "\(preview.thoughts.reduce(0) { $0 + $1.body.count })文字"); LabeledContent("AI", value: "OpenAI / \(ReviewSummaryAIConfiguration.weeklyReviewModelName) / medium") }
+                Section { AIInputBudgetNotice(request: preview.request) }
+                Section("対象の投稿") { ForEach(preview.thoughts) { Text($0.body) } }
                 if let error = store.weeklyReviewError { Section { Text(error).foregroundStyle(.red) } }
             }
             .operationFeedback(store, scope: .weeklyReview)
             .interactiveDismissDisabled(store.isGeneratingWeeklyReview)
             .navigationTitle("送信前の確認").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("キャンセル") { dismiss() }.disabled(store.isGeneratingWeeklyReview) }; ToolbarItem(placement: .confirmationAction) { Button("生成") { Task { await store.generateWeeklySummary(from: preview, calendar: calendar); if store.weeklySummaryPreview == nil { dismiss() } } }.disabled(store.isGeneratingWeeklyReview) } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("キャンセル") { dismiss() }.disabled(store.isGeneratingWeeklyReview || store.isPreparingWeeklySummary || store.isLoadingWeeklyReview) }; ToolbarItem(placement: .confirmationAction) { Button("生成") { Task { await store.generateWeeklySummary(from: preview, calendar: calendar); if store.weeklySummaryPreview == nil { dismiss() } } }.disabled(store.isGeneratingWeeklyReview || store.isPreparingWeeklySummary || store.isLoadingWeeklyReview) } }
         }
     }
 }
@@ -166,9 +168,22 @@ private struct WeeklyPlanEditor: View {
                 Section("持ち越す問い") { ForEach(questions.indices, id: \.self) { TextField("問い \($0 + 1)", text: $questions[$0], axis: .vertical) } }
                 Section("自由メモ") { TextField("任意", text: $note, axis: .vertical) }
             }
+            .disabled(store.isSavingWeeklyPlan)
             .operationFeedback(store, scope: .weeklyReview)
             .navigationTitle("次週プランを確認").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("キャンセル") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("確定") { store.saveWeeklyPlan(draft: draft, content: .init(focus: focus, actions: actions.filter { !$0.isEmpty }, questions: questions.filter { !$0.isEmpty }, note: note)); if store.weeklyReviewError == nil { dismiss() } }.disabled(focus.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) } }
+            .interactiveDismissDisabled(store.isSavingWeeklyPlan)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("キャンセル") { dismiss() }.disabled(store.isSavingWeeklyPlan)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(store.isSavingWeeklyPlan ? "保存中…" : "確定") {
+                        let content = WeeklyPlanContent(focus: focus, actions: actions.filter { !$0.isEmpty }, questions: questions.filter { !$0.isEmpty }, note: note)
+                        Task { if await store.saveWeeklyPlan(draft: draft, content: content) { dismiss() } }
+                    }
+                    .disabled(store.isSavingWeeklyPlan || focus.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
         }
     }
 }
@@ -184,7 +199,7 @@ struct WeeklySummaryReadOnlyView: View {
             }
             if let saved = store.savedReflection(for: summary.weekStart, weekly: true) { SavedReflectionSection(draft: saved) }
             else { WeeklySummarySections(summary: summary) }
-            Section { Button("編集・保存する") { reflectionDraft = store.reflectionDraft(for: summary) } }
+            Section { Button("編集・保存する") { Task { reflectionDraft = await store.reflectionDraft(for: summary) } } }
         }
         .themedScrollableBackground().themedScreen(.expressive)
         .navigationTitle("週間サマリー").navigationBarTitleDisplayMode(.inline)

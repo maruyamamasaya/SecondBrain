@@ -1,0 +1,4 @@
+# ローカル検証専用。Lambda ZIPには同梱しない。
+boto3==1.44.6
+moto[dynamodb,s3,secretsmanager]==5.2.5
+cfn-lint==1.60.1

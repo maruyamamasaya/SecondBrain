@@ -59,7 +59,7 @@ enum ExternalBrainDraftWriteError: Error, LocalizedError {
     case .conflict: "同名のDraftがすでに存在します。上書きは行いません。"
     case .network: "GitHubへ接続できません。Draft内容は保持されています。"
     case .invalidResponse: "GitHubへDraftを保存できませんでした。Draft内容は保持されています。"
-    case .deleteFailed: "GitHubからDraftを削除できませんでした。ローカルのDraftは保持されています。"
+    case .deleteFailed: "GitHubからDraftを削除できませんでした。ローカルの下書きは保持されています。"
     } }
 }
 
@@ -210,13 +210,21 @@ final class ExternalBrainManager: ObservableObject {
     @Published var repository: ExternalBrainRepositoryConfiguration { didSet { persist(); connectionCapabilities = nil; connectionCheckedAt = nil } }
     @Published var personaConfigurations: [UUID: PersonaExternalBrainConfiguration] { didSet { persist() } }
     @Published private(set) var manifest = ExternalBrainManifest()
+    @Published private(set) var cachedJournals: [ExternalBrainJournalEntry] = []
+    private var journalManifest: ExternalBrainManifest?
+    private var journalReadID = UUID()
+    private var cacheWriteInProgress = false
+    private var deferredCacheRoot: URL?
+    private var cacheInitializationTask: Task<(ExternalBrainCache?, ExternalBrainManifest), Never>?
+    @Published private(set) var cacheByteCount: Int64 = 0
     @Published private(set) var isSyncing = false
     @Published private(set) var isTestingConnection = false
     @Published private(set) var connectionCapabilities: GitHubRepositoryCapabilities?
     @Published private(set) var connectionCheckedAt: Date?
     @Published var message: String?
+    private let networkEnabled: Bool
     private let defaults: UserDefaults
-    private let cache: ExternalBrainCache?
+    private var cache: ExternalBrainCache?
     private let remote: any ExternalBrainRemote
     private let draftWriter: any ExternalBrainDraftWriter
     private let knowledgeWriter: any ExternalBrainKnowledgeWriter
@@ -226,12 +234,33 @@ final class ExternalBrainManager: ObservableObject {
     private let excludedPathsKey = "externalBrain.excludedKnowledgePaths.v1"
     private var excludedKnowledgePaths: Set<String>
 
-    init(rootURL: URL, defaults: UserDefaults = .standard, remote: any ExternalBrainRemote = GitHubExternalBrainRemote(), draftWriter: any ExternalBrainDraftWriter = GitHubExternalBrainDraftWriter(), knowledgeWriter: any ExternalBrainKnowledgeWriter = GitHubExternalBrainKnowledgeWriter(), connectionTester: any GitHubRepositoryConnectionTesting = GitHubExternalBrainRemote(), reflectionWriter: any ReflectionWriting = GitHubReflectionWriter()) {
+    init(rootURL: URL, defaults: UserDefaults = .standard, remote: any ExternalBrainRemote = GitHubExternalBrainRemote(), draftWriter: any ExternalBrainDraftWriter = GitHubExternalBrainDraftWriter(), knowledgeWriter: any ExternalBrainKnowledgeWriter = GitHubExternalBrainKnowledgeWriter(), connectionTester: any GitHubRepositoryConnectionTesting = GitHubExternalBrainRemote(), reflectionWriter: any ReflectionWriting = GitHubReflectionWriter(), networkEnabled: Bool = true, deferCacheInitialization: Bool = false) {
+        self.networkEnabled = networkEnabled
         self.defaults = defaults; self.remote = remote; self.draftWriter = draftWriter; self.knowledgeWriter = knowledgeWriter; self.reflectionWriter = reflectionWriter; self.connectionTester = connectionTester; excludedKnowledgePaths = Set(defaults.stringArray(forKey:"externalBrain.excludedKnowledgePaths.v1") ?? [])
         repository = defaults.data(forKey: repositoryKey).flatMap { try? JSONDecoder().decode(ExternalBrainRepositoryConfiguration.self, from: $0) } ?? .init()
         personaConfigurations = defaults.data(forKey: personaKey).flatMap { try? JSONDecoder().decode([UUID: PersonaExternalBrainConfiguration].self, from: $0) } ?? [:]
-        cache = try? ExternalBrainCache(rootURL: rootURL); manifest = cache?.manifest() ?? .init()
+        if deferCacheInitialization { deferredCacheRoot = rootURL }
+        else { cache = try? ExternalBrainCache(rootURL: rootURL); manifest = cache?.manifest() ?? .init() }
     }
+    func initializeCacheIfNeeded() async {
+        guard let root = deferredCacheRoot else { return }
+        let work: Task<(ExternalBrainCache?, ExternalBrainManifest), Never>
+        if let pending = cacheInitializationTask { work = pending }
+        else {
+            work = Task.detached(priority: .utility) {
+                let prepared = try? ExternalBrainCache(rootURL: root)
+                return (prepared, prepared?.manifest() ?? .init())
+            }
+            cacheInitializationTask = work
+        }
+        let (prepared, loaded) = await work.value
+        guard deferredCacheRoot == root else { return }
+        cache = prepared
+        manifest = loaded
+        deferredCacheRoot = nil
+        cacheInitializationTask = nil
+    }
+
     func configuration(for personaID: UUID) -> PersonaExternalBrainConfiguration { personaConfigurations[personaID] ?? .init(personaID: personaID) }
     func savePersona(_ value: PersonaExternalBrainConfiguration) { personaConfigurations[value.personaID] = value }
     func connectionStatus(for personaID: UUID) -> PersonaExternalBrainConnectionStatus {
@@ -252,7 +281,7 @@ final class ExternalBrainManager: ObservableObject {
     func saveToken(_ token: String) -> Bool { do { let value = token.trimmingCharacters(in: .whitespacesAndNewlines); guard !value.isEmpty else { message = "新しいTokenを入力してください。"; return false }; try ExternalBrainTokenStore.save(value); connectionCapabilities = nil; connectionCheckedAt = nil; message = "認証情報をKeychainへ保存しました。"; return true } catch { message = "認証情報を保存できませんでした。"; return false } }
     func removeToken() { ExternalBrainTokenStore.remove(); connectionCapabilities = nil; connectionCheckedAt = nil; message = "GitHub tokenを削除しました。" }
     func testConnection() async {
-        guard !isTestingConnection else { return }
+        guard networkEnabled, !isTestingConnection else { return }
         guard repository.isConfigured else { connectionCapabilities = .failure(.notConfigured, branch: repository.branch); connectionCheckedAt = Date(); return }
         guard let token = ExternalBrainTokenStore.load(), !token.isEmpty else { connectionCapabilities = .failure(.tokenMissing, branch: repository.branch); connectionCheckedAt = Date(); return }
         isTestingConnection = true; defer { isTestingConnection = false }
@@ -262,56 +291,132 @@ final class ExternalBrainManager: ObservableObject {
         catch { connectionCapabilities = .failure(.network, branch: repository.branch); message = GitHubConnectionIssue.network.localizedDescription }
     }
     func synchronize() async {
-        guard !isSyncing, repository.isConfigured, let cache, let token = ExternalBrainTokenStore.load(), !token.isEmpty else { message = "RepositoryとGitHub tokenを設定してください。"; return }
-        isSyncing = true; defer { isSyncing = false }
-        do { let result = try await cache.synchronize(remote: remote, configuration: repository, token: token); for path in excludedKnowledgePaths { try? cache.index.delete(documentPath:path) }; manifest = cache.manifest(); message = result.usedExistingCache ? "同期できないため前回同期済みキャッシュを使用します。" : "同期しました（更新 \(result.downloaded)、変更なし \(result.unchanged)、削除 \(result.removed)）。" }
-        catch { message = "同期できませんでした。External BrainなしでAI Replyを続行できます。" }
+        guard networkEnabled else { return }
+        guard !isSyncing, !cacheWriteInProgress, repository.isConfigured, let snapshot = cache,
+              let token = ExternalBrainTokenStore.load(), !token.isEmpty else {
+            message = "同期中の処理、GitHub設定とTokenを確認してください。"
+            return
+        }
+        isSyncing = true
+        defer { isSyncing = false }
+        let configuration = repository
+        let remote = remote
+        do {
+            let work = Task.detached(priority: .utility) {
+                try await snapshot.synchronize(remote: remote, configuration: configuration, token: token)
+            }
+            let result = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+            let excluded = excludedKnowledgePaths
+            let updated = await Task.detached(priority: .utility) {
+                for path in excluded { try? snapshot.index.delete(documentPath: path) }
+                return snapshot.manifest()
+            }.value
+            guard repository == configuration, cache === snapshot else { return }
+            manifest = updated
+            isSyncing = false
+            await reloadJournalEntries()
+            message = result.usedExistingCache ? "同期できないため前回同期済みキャッシュを使用します。"
+                : "同期しました（更新 \(result.downloaded)、変更なし \(result.unchanged)、削除 \(result.removed)）。"
+        } catch { message = "同期できませんでした。前回取得済みの資料を保持しています。" }
     }
     func retrieve(personaID: UUID, query: String) -> ExternalBrainContext? {
         guard let cache else { return nil }; return try? ExternalBrainRetriever(cache: cache).retrieve(configuration: configuration(for: personaID), query: query)
     }
-    func excludeFromRetrieval(path:String) { excludedKnowledgePaths.insert(path); defaults.set(Array(excludedKnowledgePaths).sorted(),forKey:excludedPathsKey); try? cache?.index.delete(documentPath:path) }
+    func excludeFromRetrieval(path: String) async {
+        excludedKnowledgePaths.insert(path)
+        defaults.set(Array(excludedKnowledgePaths).sorted(), forKey: excludedPathsKey)
+        let index = cache?.index
+        await Task.detached(priority: .utility) { try? index?.delete(documentPath: path) }.value
+    }
     var canRead: Bool { repository.isConfigured && !manifest.files.isEmpty }
     var canWriteDrafts: Bool { repository.isConfigured && hasToken && (connectionCapabilities?.writeDrafts ?? true) }
     var canWriteKnowledge: Bool { repository.isConfigured && hasToken && (connectionCapabilities?.writeKnowledge ?? true) }
     func relatedKnowledge(query: String) -> [ExternalBrainRetrievedChunk] { (try? cache?.index.searchRelated(query: query, maximum: 3)) ?? [] }
     func journalEntries(for day: Date) -> [ExternalBrainJournalEntry] {
-        cache?.journalEntries(date: KnowledgeDraftPath.dateString(day)) ?? []
+        let date = KnowledgeDraftPath.dateString(day)
+        return cachedJournals.filter { $0.date == date }
     }
-    func journalEntries() -> [ExternalBrainJournalEntry] { cache?.journalEntries() ?? [] }
+    func journalEntries() -> [ExternalBrainJournalEntry] { cachedJournals }
+
+    func reloadJournalEntries() async {
+        await initializeCacheIfNeeded()
+        guard !isSyncing, journalManifest != manifest else { return }
+        let cache = cache
+        let original = manifest
+        let requestID = UUID()
+        journalReadID = requestID
+        let (entries, bytes) = await Task.detached(priority: .utility) {
+            let entries = cache?.journalEntries() ?? []
+            let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey]
+            var bytes: Int64 = 0
+            if let root = cache?.rootURL, let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: Array(keys)) {
+                for case let url as URL in files {
+                    if let values = try? url.resourceValues(forKeys: keys), values.isRegularFile == true { bytes += Int64(values.fileSize ?? 0) }
+                }
+            }
+            return (entries, bytes)
+        }.value
+        guard journalReadID == requestID, manifest == original, !Task.isCancelled else { return }
+        cachedJournals = entries
+        cacheByteCount = bytes
+        journalManifest = original
+    }
+
+    func readCachedMarkdown(path: String) async -> String? {
+        await initializeCacheIfNeeded()
+        let cache = cache
+        return await Task.detached(priority: .userInitiated) { try? cache?.markdown(at: path) }.value
+    }
+
     func cachedMarkdown(path: String) -> String? { try? cache?.markdown(at: path) }
     func saveDraft(_ draft: KnowledgeDraft) async throws -> String {
+        guard networkEnabled else { throw ReflectionSaveError.repositoryMissing }
         let path = draft.targetPath; try KnowledgeDraftPath.validate(path)
         guard let token = ExternalBrainTokenStore.load(), !token.isEmpty else { throw ExternalBrainDraftWriteError.tokenMissing }
         try await draftWriter.createDraft(path: path, markdown: draft.markdown, configuration: repository, token: token)
         return path
     }
     func saveReflection(_ draft: KnowledgeDraft) async throws -> String {
+        guard !isSyncing, !cacheWriteInProgress else { throw CocoaError(.fileWriteUnknown) }
+        cacheWriteInProgress = true
+        defer { cacheWriteInProgress = false }
+        guard networkEnabled else { throw ReflectionSaveError.repositoryMissing }
         guard ReflectionSave.supports(draft) else { throw ExternalBrainDraftWriteError.invalidResponse }
         let configuration = repository
         guard configuration.isConfigured else { throw ReflectionSaveError.repositoryMissing }
         guard draft.provenance.reflectionRepository == ReflectionSave.repositoryIdentity(configuration) else { throw ReflectionSaveError.repositoryChanged }
         let sha = try await reflectionWriter.save(path: ReflectionSave.path(for: draft), markdown: ReflectionSave.markdown(for: draft), expectedSHA: draft.knowledgeSHA, configuration: configuration, token: ExternalBrainTokenStore.load() ?? "")
         // A cache failure must not turn a successful GitHub write into a failure.
-        try? cache?.storePromotedKnowledge(path: ReflectionSave.path(for: draft), sha: sha, markdown: ReflectionSave.markdown(for: draft))
-        manifest = cache?.manifest() ?? manifest
+        if repository == configuration { await cachePromoted(path: ReflectionSave.path(for: draft), sha: sha, markdown: ReflectionSave.markdown(for: draft)) }
         return sha
     }
     func deleteDraft(path: String) async throws {
+        guard networkEnabled else { throw ReflectionSaveError.repositoryMissing }
         try KnowledgeDraftPath.validate(path)
         guard let token = ExternalBrainTokenStore.load(), !token.isEmpty else { throw ExternalBrainDraftWriteError.tokenMissing }
         try await draftWriter.deleteDraft(path: path, configuration: repository, token: token)
     }
     func promote(_ draft: KnowledgeDraft, path: String) async throws -> String {
+        guard !isSyncing, !cacheWriteInProgress else { throw CocoaError(.fileWriteUnknown) }
+        cacheWriteInProgress = true
+        defer { cacheWriteInProgress = false }
+        guard networkEnabled else { throw ReflectionSaveError.repositoryMissing }
         try KnowledgeDocumentPath.validate(path); guard draft.reviewStatus == .approved else { throw KnowledgeDraftTransitionError.invalidTransition }; guard let token=ExternalBrainTokenStore.load(),!token.isEmpty else { throw ExternalBrainDraftWriteError.tokenMissing }
-        let sha = try await knowledgeWriter.createKnowledge(path:path,markdown:draft.markdown.replacingOccurrences(of:"status: draft",with:"status: active"),configuration:repository,token:token)
-        try? cache?.storePromotedKnowledge(path:path,sha:sha,markdown:draft.markdown.replacingOccurrences(of:"status: draft",with:"status: active"))
-        manifest = cache?.manifest() ?? manifest; return sha
+        let configuration = repository
+        let sha = try await knowledgeWriter.createKnowledge(path:path,markdown:draft.markdown.replacingOccurrences(of:"status: draft",with:"status: active"),configuration:configuration,token:token)
+        if repository == configuration { await cachePromoted(path: path, sha: sha, markdown: draft.markdown.replacingOccurrences(of: "status: draft", with: "status: active")) }
+        return sha
     }
-    var cacheByteCount: Int64 {
-        guard let cache else { return 0 }; let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey]
-        guard let files = FileManager.default.enumerator(at: cache.rootURL, includingPropertiesForKeys: keys) else { return 0 }
-        return files.compactMap { $0 as? URL }.reduce(0) { $0 + Int64((try? $1.resourceValues(forKeys: Set(keys)).fileSize) ?? 0) }
+    private func cachePromoted(path: String, sha: String, markdown: String) async {
+        guard let snapshot = cache else { return }
+        let updated = await Task.detached(priority: .utility) {
+            try? snapshot.storePromotedKnowledge(path: path, sha: sha, markdown: markdown)
+            return snapshot.manifest()
+        }.value
+        guard cache === snapshot else { return }
+        manifest = updated
+        await reloadJournalEntries()
     }
+
     private func persist() { if let data = try? JSONEncoder().encode(repository) { defaults.set(data, forKey: repositoryKey) }; if let data = try? JSONEncoder().encode(personaConfigurations) { defaults.set(data, forKey: personaKey) } }
 }

@@ -1,0 +1,25 @@
+{
+  "tool": "built-in image_gen",
+  "prompts": [
+    {
+      "id": "culture",
+      "name": "文化の深層",
+      "prompt": "Use case: stylized-concept. Asset type: square abstract avatar for 文化の深層, an expert explainer AI in a Japanese personal knowledge workspace. Subject: A luminous archaeological cross section made of layered mineral paper, one suspended golden thread connecting layers; warm amber and earthen cream. Refined tactile 3D editorial sculpture, soft studio lighting, subtle texture, one memorable central silhouette with ample circular crop safe margins. Readable at 48px. Opaque full square background. No people, faces, human figures, text, letters, numbers, logos or watermark."
+    },
+    {
+      "id": "books",
+      "name": "読書の思索室",
+      "prompt": "Use case: stylized-concept. Asset type: square abstract avatar for 読書の思索室, an expert explainer AI in a Japanese personal knowledge workspace. Subject: A sculptural ivory page folded into an open spiral around a small warm light, suggesting the structure beneath ideas; deep teal. Refined tactile 3D editorial sculpture, soft studio lighting, subtle texture, one memorable central silhouette with ample circular crop safe margins. Readable at 48px. Opaque full square background. No people, faces, human figures, text, letters, numbers, logos or watermark."
+    },
+    {
+      "id": "music",
+      "name": "音の構造室",
+      "prompt": "Use case: stylized-concept. Asset type: square abstract avatar for 音の構造室, an expert explainer AI in a Japanese personal knowledge workspace. Subject: Elegant interlocking acoustic ribbons and concentric resonant circles, suggesting harmony and musical structure; deep indigo, copper and turquoise. Refined tactile 3D editorial sculpture, soft studio lighting, subtle texture, one memorable central silhouette with ample circular crop safe margins. Readable at 48px. Opaque full square background. No people, faces, human figures, text, letters, numbers, logos or watermark."
+    },
+    {
+      "id": "research",
+      "name": "研究の翻訳室",
+      "prompt": "Use case: stylized-concept. Asset type: square abstract avatar for 研究の翻訳室, an expert explainer AI in a Japanese personal knowledge workspace. Subject: A transparent crystalline lens splitting a complex constellation into one clear beam, suggesting rigorous knowledge becoming understandable; midnight blue and pale cyan. Refined tactile 3D editorial sculpture, soft studio lighting, subtle texture, one memorable central silhouette with ample circular crop safe margins. Readable at 48px. Opaque full square background. No people, faces, human figures, text, letters, numbers, logos or watermark."
+    }
+  ]
+}

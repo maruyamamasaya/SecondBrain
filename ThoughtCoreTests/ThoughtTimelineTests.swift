@@ -7,6 +7,34 @@ import SQLite3
 import CSQLite
 #endif
 
+@Test func automaticPersonaConversationStartsRarelyAndCanEndAfterEachReply() {
+    #expect((0..<10).filter { AutomaticPersonaConversation.shouldStart(draw: $0) } == [0])
+    #expect((0..<10).filter { AutomaticPersonaConversation.shouldEnd(draw: $0) } == [0, 1, 2])
+}
+
+@Test func automaticPersonaConversationAlternatesBetweenTwoParticipantsAndStopsAfterTenRounds() throws {
+    let author = UUID()
+    let partner = UUID()
+    #expect(AutomaticPersonaConversation(authorID: author, partnerID: author) == nil)
+    let conversation = try #require(AutomaticPersonaConversation(authorID: author, partnerID: partner))
+    let turns = (0..<20).compactMap { conversation.turn(after: $0) }
+    #expect(turns.map { $0.speakerID } == Array(repeating: [partner, author], count: 10).flatMap { $0 })
+    #expect(turns.map { $0.targetAuthorID } == Array(repeating: [author, partner], count: 10).flatMap { $0 })
+    #expect(conversation.turn(after: 20) == nil)
+}
+
+@Test func automaticPersonaConversationReservesAtMostFiveAttemptsInTwentyFourHours() throws {
+    let now = Date(timeIntervalSince1970: 100_000)
+    let oldest = now.addingTimeInterval(-86_399)
+    let previous = [oldest] + Array(repeating: now, count: 3)
+    let full = try #require(AutomaticPersonaConversation.reserveAttempt(at: now, previousAttempts: previous))
+    #expect(full == previous + [now])
+    #expect(AutomaticPersonaConversation.reserveAttempt(at: now, previousAttempts: full) == nil)
+    #expect(AutomaticPersonaConversation.reserveAttempt(at: now.addingTimeInterval(-1), previousAttempts: full) == nil)
+    let next = now.addingTimeInterval(1)
+    #expect(AutomaticPersonaConversation.reserveAttempt(at: next, previousAttempts: full) == Array(repeating: now, count: 4) + [next])
+}
+
 private actor RecordingReviewSummaryClient: ReviewSummaryClient {
     private var requests: [ReviewSummaryRequest] = []
 
@@ -76,20 +104,20 @@ struct ThoughtTimelineTests {
         #expect(timeline.thoughts.map(\.body) == ["newest", "first"])
     }
 
-    @Test func timelineLoadsFiftyThoughtPagesOnDemand() throws {
-        let records = (0..<105).map { index in
+    @Test func timelineLoadsThirtyThoughtPagesOnDemand() throws {
+        let records = (0..<65).map { index in
             Thought(body: "thought-\(index)", createdAt: Date(timeIntervalSince1970: TimeInterval(index)))
         }
         let repository = MemoryThoughtRepository(records: records)
         var timeline = try ThoughtTimeline(repository: repository)
 
-        #expect(timeline.thoughts.count == 50)
-        #expect(timeline.thoughts.first?.body == "thought-104")
+        #expect(timeline.thoughts.count == 30)
+        #expect(timeline.thoughts.first?.body == "thought-64")
         #expect(timeline.hasMore)
 
         let secondPage = try timeline.loadMore()
-        #expect(secondPage.count == 50)
-        #expect(timeline.thoughts.count == 100)
+        #expect(secondPage.count == 30)
+        #expect(timeline.thoughts.count == 60)
         #expect(timeline.hasMore)
 
         let finalPage = try timeline.loadMore()
@@ -164,6 +192,7 @@ struct ThoughtTimelineTests {
         try repository.create(Thought(body: "one"))
         try repository.create(Thought(body: "two"))
         try repository.create(Thought(body: "three"))
+        try repository.flushRollingBackup()
 
         #expect(FileManager.default.fileExists(atPath: fixture.databaseURL.appendingPathExtension("backup.1").path))
         #expect(FileManager.default.fileExists(atPath: fixture.databaseURL.appendingPathExtension("backup.2").path))
@@ -248,6 +277,42 @@ struct ThoughtSearchTests {
         #expect(try repository.fetchAll() == before)
     }
 
+    @Test func sqliteSearchPagesKeepSameTimestampOrderAndBenchmarkLargeFixture() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let repository = try fixture.repository()
+        try fixture.executeSQL("""
+            WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM seq WHERE n < 20000)
+            INSERT INTO thoughts (id, body, created_at, updated_at)
+            SELECT printf('00000000-0000-4000-8000-%012d', n),
+                   IIF(n % 2 = 0, '検索対象の日本語投稿', '別の話題の日本語投稿'),
+                   n / 100, n / 100 FROM seq;
+            """)
+        let clock = ContinuousClock()
+        let fullStart = clock.now
+        let all = try repository.search(query: "検索対象")
+        let fullRead = fullStart.duration(to: clock.now)
+        let pageStart = clock.now
+        let first = try repository.search(query: "検索対象", limit: 50, before: nil)
+        let pageRead = pageStart.duration(to: clock.now)
+        let cursor = try #require(first.last)
+        let next = try repository.search(query: "検索対象", limit: 50, before: cursor)
+        #expect(all.count == 10_000)
+        #expect(first + next == Array(all.prefix(100)))
+        print("Search fixture: 20000 rows, 10000 matches, all=\(fullRead), first50=\(pageRead)")
+    }
+
+    @Test func timelineReloadCanPreserveLoadedCountWithThirtyItemPages() throws {
+        let thoughts = (0..<160).map { Thought(body: "投稿\($0)", createdAt: Date(timeIntervalSince1970: Double($0))) }
+        let repository = MemoryThoughtRepository(records: thoughts)
+        var timeline = try ThoughtTimeline(repository: repository, initialCount: 100)
+        #expect(timeline.thoughts.count == 100)
+        #expect(timeline.pageSize == 30)
+        #expect(try timeline.loadMore().count == 30)
+        #expect(timeline.thoughts.count == 130)
+        #expect(timeline.hasMore)
+    }
+
     @Test func memoryRepositoryMatchesSearchContract() throws {
         let older = Thought(body: "Mixed CASE keyword", createdAt: Date(timeIntervalSince1970: 100))
         let newer = Thought(body: "keyword 日本語", createdAt: Date(timeIntervalSince1970: 200))
@@ -259,8 +324,205 @@ struct ThoughtSearchTests {
     }
 }
 
+@Suite("Saved posts and AI letters", .serialized)
+struct SavedPostsAndAILetterTests {
+    @Test func bookmarksPersistAreIdempotentAndExcludeDeletedPosts() throws {
+        let fixture = try Fixture(); defer { fixture.remove() }
+        let sqlite = try fixture.repository()
+        for repository: any ThoughtRepository & ThoughtBookmarkRepository in [sqlite, MemoryThoughtRepository()] {
+            let first = Thought(body: "残す投稿", createdAt: Date(timeIntervalSince1970: 100))
+            let second = Thought(body: "もうひとつ", createdAt: Date(timeIntervalSince1970: 200))
+            try repository.create(first); try repository.create(second)
+            try repository.setBookmarked(true, thoughtID: first.id, at: Date(timeIntervalSince1970: 1))
+            try repository.setBookmarked(true, thoughtID: second.id, at: Date(timeIntervalSince1970: 2))
+            try repository.setBookmarked(true, thoughtID: first.id, at: Date(timeIntervalSince1970: 3))
+            #expect(try repository.fetchBookmarkedThoughts().map(\.id) == [second.id, first.id])
+            _ = try repository.softDelete(id: second.id, at: Date())
+            #expect(try repository.fetchBookmarkedThoughts().map(\.id) == [first.id])
+            try repository.setBookmarked(false, thoughtID: first.id, at: Date())
+            #expect(try repository.fetchBookmarkedThoughts().isEmpty)
+        }
+        let thought = Thought(body: "再起動で保持")
+        try sqlite.create(thought); try sqlite.setBookmarked(true, thoughtID: thought.id, at: Date())
+        #expect(try fixture.repository().fetchBookmarkedThoughts().map(\.id) == [thought.id])
+        #expect(try fixture.sqliteUserVersion() == SQLiteThoughtRepository.schemaVersion)
+    }
+
+    @Test func migratesV27WithoutChangingExistingThoughtsAndTags() throws {
+        let fixture = try Fixture(); defer { fixture.remove() }
+        let thought = Thought(body: "移行前の投稿", createdAt: Date(timeIntervalSince1970: 100))
+        do {
+            let repository = try fixture.repository()
+            try repository.create(thought)
+            _ = try repository.addTag(named: "既存タグ", to: thought.id)
+        }
+        try fixture.executeSQL("DROP TABLE thought_bookmarks; DROP TABLE ai_letters; DROP TABLE ai_interest_summaries; DROP TABLE ai_letter_attempts; DROP TABLE IF EXISTS cloud_workspace_posts; DROP TABLE IF EXISTS cloud_persona_sync; PRAGMA user_version = 27")
+        let migrated = try fixture.repository()
+        #expect(try migrated.fetchByID(thought.id) == thought)
+        #expect(try migrated.fetchTags(for: thought.id).map(\.name) == ["既存タグ"])
+        #expect(try migrated.fetchBookmarkedThoughts().isEmpty)
+        #expect(try migrated.fetchLetters().isEmpty)
+        #expect(try fixture.sqliteUserVersion() == SQLiteThoughtRepository.schemaVersion)
+    }
+
+    @Test func privateLettersStayOutOfTimelineAndRoundTripReadStateAndEvidence() throws {
+        let fixture = try Fixture(); defer { fixture.remove() }
+        let repository = try fixture.repository()
+        let persona = Persona(displayName: "便り", kind: .ai)
+        try repository.createAIPersona(persona, configuration: .init(personaID: persona.id, role: "音楽", instructions: "穏やかに"))
+        let letter = AILetter(personaID: persona.id, senderName: persona.displayName, body: String(repeating: "最近の関心と公式発表が重なりました。", count: 25), createdAt: Date(timeIntervalSince1970: 100), sourceKey: "news-1", sourceURL: URL(string: "https://example.com/news"), matchReason: "具体的な作品への関心が一致", thoughtIDs: [UUID()])
+        try repository.saveLetter(letter); try repository.saveLetter(letter)
+        #expect(try repository.fetchLetters() == [letter])
+        #expect(try repository.fetchTimeline().isEmpty)
+        try repository.markLetterRead(id: letter.id, at: Date(timeIntervalSince1970: 200))
+        try repository.markLetterRead(id: letter.id, at: Date(timeIntervalSince1970: 300))
+        #expect(try fixture.repository().fetchLetters().first?.readAt == Date(timeIntervalSince1970: 200))
+        let duplicate = AILetter(personaID: persona.id, senderName: persona.displayName, body: letter.body, sourceKey: "news-1", sourceURL: letter.sourceURL, matchReason: letter.matchReason, thoughtIDs: letter.thoughtIDs)
+        try repository.saveLetter(duplicate)
+        #expect(try repository.fetchLetters().count == 1)
+    }
+
+    @Test func letterWindowAndStrictThresholdRejectOldAndUnrelatedEvidence() {
+        let now = Date(timeIntervalSince1970: 200000)
+        let recent = Thought(body: "このアルバムの続報が気になる", createdAt: now.addingTimeInterval(-3600))
+        let old = Thought(body: "古い関心", createdAt: now.addingTimeInterval(-48*3600))
+        let future = Thought(body: "未来", createdAt: now.addingTimeInterval(1))
+        let inputs = AILetterPolicy.recent([old, recent, future], now: now)
+        #expect(inputs == [recent])
+        let body = String(repeating: "あ", count: 500)
+        #expect(AILetterPolicy.accepts(score: 0.98, evidence: [recent.id], recentThoughts: inputs, body: body))
+        #expect(!AILetterPolicy.accepts(score: 0.96, evidence: [recent.id], recentThoughts: inputs, body: body))
+        #expect(!AILetterPolicy.accepts(score: 0.99, evidence: [old.id], recentThoughts: inputs, body: body))
+        #expect(!AILetterPolicy.accepts(score: .nan, evidence: [recent.id], recentThoughts: inputs, body: body))
+        #expect(!AILetterPolicy.accepts(score: 0.99, evidence: [], recentThoughts: inputs, body: body))
+        #expect(!AILetterPolicy.accepts(score: 0.99, evidence: [recent.id], recentThoughts: inputs, body: "短すぎる"))
+        #expect(!AILetterPolicy.interestText(inputs).contains("古い関心"))
+    }
+
+    @Test func assessmentReservationsAndSummarySnapshotsSurviveRestart() throws {
+        let fixture = try Fixture(); defer { fixture.remove() }
+        let repository = try fixture.repository(); let now = Date(timeIntervalSince1970: 200000)
+        #expect(try repository.reserveLetterAttempt(key: "event1", at: now))
+        #expect(try !repository.reserveLetterAttempt(key: "event1", at: now))
+        #expect(try repository.reserveLetterAttempt(key: "event2", at: now))
+        #expect(try repository.reserveLetterAttempt(key: "event3", at: now))
+        #expect(try !fixture.repository().reserveLetterAttempt(key: "event4", at: now))
+        #expect(try repository.reserveLetterAttempt(key: "event4", at: now.addingTimeInterval(86401)))
+        let summary = AIInterestSummary(id: "recent", windowStart: now.addingTimeInterval(-86400), createdAt: now, body: "最近の音楽への関心", thoughtIDs: [UUID()])
+        try repository.saveInterestSummary(summary); try repository.saveInterestSummary(summary)
+        #expect(try fixture.repository().fetchInterestSummaries() == [summary])
+    }
+}
+
+@Suite("AI reply notifications")
+struct AIReplyNotificationTests {
+    @Test func payloadRoundTripsAndRejectsOtherNotificationKinds() {
+        let payload = AIReplyNotificationPayload(replyThoughtID: UUID(), targetThoughtID: UUID())
+        #expect(AIReplyNotificationPayload(userInfo: payload.userInfo) == payload)
+        #expect(payload.identifier.contains(payload.replyThoughtID.uuidString))
+        #expect(AIReplyNotificationPayload(userInfo: ["kind": "aiLetter"]) == nil)
+        #expect(AIReplyNotificationPayload(userInfo: ["kind": "aiReply", "replyThoughtID": "invalid", "targetThoughtID": UUID().uuidString]) == nil)
+        #expect(AIReplyNotificationPayload(userInfo: ["kind": "aiReply", "replyThoughtID": payload.replyThoughtID.uuidString, "targetThoughtID": payload.replyThoughtID.uuidString]) == nil)
+    }
+    @Test func onlyAIRepliesToOwnerQualify() {
+        let owner = Persona(id: Persona.defaultHumanID, displayName: "本人", kind: .human)
+        let ai = Persona(displayName: "AI", kind: .ai)
+        let other = Persona(displayName: "別の人", kind: .human)
+        #expect(AIReplyNotificationPayload.shouldNotify(targetAuthor: owner, ownerID: owner.id, replyAuthor: ai))
+        #expect(!AIReplyNotificationPayload.shouldNotify(targetAuthor: ai, ownerID: owner.id, replyAuthor: ai))
+        #expect(!AIReplyNotificationPayload.shouldNotify(targetAuthor: other, ownerID: owner.id, replyAuthor: ai))
+        #expect(!AIReplyNotificationPayload.shouldNotify(targetAuthor: owner, ownerID: owner.id, replyAuthor: other))
+    }
+}
+
 @Suite("Thought tags", .serialized)
 struct ThoughtTagTests {
+    @Test func historicalAITagsPreserveManualTagsAndOnlyRunOnce() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let repository = try fixture.repository()
+        let ai = Persona(displayName: "過去AI", kind: .ai)
+        try repository.createAIPersona(ai, configuration: .init(personaID: ai.id, role: "開発", instructions: "簡潔に"))
+        let human = Thought(body: "AIとSwiftのアプリ開発")
+        try repository.create(human)
+        let old = Thought(body: human.body)
+        let full = Thought(body: human.body)
+        let deleted = Thought(body: human.body)
+        let unknown = Thought(body: "ありがとう")
+        for thought in [old, full, deleted, unknown] {
+            try repository.create(thought, authorPersonaID: ai.id, mentions: [])
+        }
+        _ = try repository.addTag(named: "手動タグ", to: old.id)
+        for n in 1...5 { _ = try repository.addTag(named: "既存\(n)", to: full.id) }
+        _ = try repository.softDelete(id: deleted.id, at: Date())
+        let storedBefore = try repository.fetchByID(old.id)
+        #expect(try repository.backfillHistoricalAITagsIfNeeded() == 1)
+        let tags = try repository.fetchTags(for: old.id)
+        #expect(tags.count == 5)
+        #expect(tags.contains { $0.name == "手動タグ" })
+        #expect(tags.contains { $0.name == "知識・学び/AI" })
+        #expect(try repository.fetchTags(for: full.id).count == 5)
+        #expect(try repository.fetchTags(for: human.id).isEmpty)
+        #expect(try repository.fetchTags(for: unknown.id).isEmpty)
+        #expect(try repository.fetchByID(old.id) == storedBefore)
+        let snapshot = repository.canonicalDatabaseURL.appendingPathExtension("before-historical-ai-tags-v1")
+        #expect(FileManager.default.fileExists(atPath: snapshot.path))
+        let before = try SQLiteThoughtRepository(databaseURL: snapshot)
+        #expect(try before.fetchTags(for: old.id).map(\.name) == ["手動タグ"])
+        #expect(try before.fetchTags(for: deleted.id).isEmpty)
+        for tag in tags where tag.name != "手動タグ" { _ = try repository.removeTag(id: tag.id, from: old.id) }
+        let reopened = try fixture.repository()
+        #expect(try reopened.backfillHistoricalAITagsIfNeeded() == 0)
+        #expect(try reopened.fetchTags(for: old.id).map(\.name) == ["手動タグ"])
+    }
+
+    @Test func limitsTagsWithoutCreatingUnusedMasterAndKeepsDuplicateIdempotent() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let sqlite = try fixture.repository()
+        for repository: any ThoughtRepository & ThoughtTagRepository in [sqlite, MemoryThoughtRepository()] {
+            let thought = Thought(body: "AIとSwiftのアプリ開発")
+            try repository.create(thought)
+            #expect(try repository.fetchTags(for: thought.id).isEmpty)
+            for n in 1...5 { _ = try repository.addTag(named: "タグ\(n)", to: thought.id) }
+            #expect(try repository.addTag(named: "6個目", to: thought.id) == .limitReached)
+            #expect(try repository.fetchAllTags().count == 5)
+            guard case .alreadyAttached = try repository.addTag(named: "タグ1", to: thought.id) else { Issue.record("重複は上限時も冪等"); continue }
+        }
+    }
+
+    @Test func automaticTaxonomyIsBoundedAndAvoidsUnrelatedTags() {
+        let names = ThoughtTagPolicy.automaticNames(for: "AIとSwiftのアプリ開発について学習する")
+        #expect(names.count == 4)
+        #expect(names.contains("知識・学び/AI"))
+        #expect(names.contains("仕事・開発/アプリ開発"))
+        #expect(ThoughtTagPolicy.automaticNames(for: "今日はありがとう").isEmpty)
+        #expect(ThoughtTagPolicy.automaticNames(for: "chair mail train").isEmpty)
+        #expect(ThoughtTagPolicy.genre(of: "文化・趣味/音楽") == "文化・趣味")
+    }
+
+    @Test func generatedPostTagsPersistAndRemovalSurvivesReload() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let repository = try fixture.repository()
+        let persona = Persona(displayName: "タグ担当", kind: .ai)
+        let configuration = AIPersonaConfiguration(personaID: persona.id, role: "開発", instructions: "簡潔に")
+        try repository.createAIPersona(persona, configuration: configuration)
+        let preview = try AIPostPrompt.prepare(persona: persona, configuration: configuration, userRequest: "アプリ開発")
+        let generator = GenerateAIPost(client: MockReviewSummaryClient(response: .init(text: "AIとSwiftのアプリ開発", provider: "openai", model: "test")), repository: repository)
+        _ = try await generator(preview: preview)
+        let thought = try #require(repository.fetchAll().first)
+        let reply = Thought(body: "睡眠と健康のために散歩しよう")
+        try repository.saveGeneratedReply(reply, authorPersonaID: persona.id, targetThoughtID: thought.id,
+            generation: .init(thoughtID: reply.id, personaID: persona.id, userRequest: "", provider: "openai", model: "test", promptVersion: 1, generatedAt: reply.createdAt, kind: .reply, replyTargetThoughtID: thought.id), relationID: UUID())
+        #expect(try repository.fetchTags(for: reply.id).map(\.name).contains("暮らし・心身/健康"))
+        let tags = try repository.fetchTags(for: thought.id)
+        #expect(tags.count == 4)
+        #expect(try fixture.repository().fetchTags(for: thought.id) == tags)
+        for tag in tags { _ = try repository.removeTag(id: tag.id, from: thought.id) }
+        #expect(try fixture.repository().fetchTags(for: thought.id).isEmpty)
+    }
+
     @Test func createsAttachesMultipleNormalizesAndRemovesWithoutChangingBody() throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
@@ -333,7 +595,7 @@ struct ThoughtTagTests {
         try fixture.writeV3Database(thought: original)
 
         let repository = try fixture.repository()
-        #expect(SQLiteThoughtRepository.schemaVersion == 22)
+        #expect(SQLiteThoughtRepository.schemaVersion == 32)
         #expect(try repository.fetchByID(original.id) == original)
         guard case .added(let tag) = try repository.addTag(named: "移行後", to: original.id) else { return }
         #expect(try repository.fetchTags(for: original.id) == [tag])
@@ -510,7 +772,7 @@ struct ThoughtHistoryTests {
         try fixture.writeV1Database(thought: original)
 
         let repository = try fixture.repository()
-        #expect(SQLiteThoughtRepository.schemaVersion == 22)
+        #expect(SQLiteThoughtRepository.schemaVersion == 32)
         #expect(try repository.fetchAll() == [original])
         #expect(try repository.fetchBySourceThoughtID(original.id).isEmpty)
     }
@@ -1058,6 +1320,60 @@ struct ReviewSummaryExporterTests {
 
 @Suite("External disaster recovery backup", .serialized)
 struct ExternalBackupTests {
+    @Test func thoughtPhotoSurvivesMigrationAndSnapshot() throws {
+        let fixture = try Fixture(); defer { fixture.remove() }
+        let existing = Thought(body: "既存の投稿")
+        try fixture.repository().create(existing)
+        try fixture.removePhotoTableAndMarkV24()
+        let repository = try fixture.repository()
+        #expect(try fixture.sqliteUserVersion() == SQLiteThoughtRepository.schemaVersion)
+        #expect(try repository.fetchTimeline().map(\.id) == [existing.id])
+        #expect(try repository.fetchThoughtPhoto(id: existing.id) == nil)
+
+        // The repository treats the encoded image as opaque bytes after the JPEG marker.
+        let jpeg = Data([0xFF, 0xD8, 0xFF, 0xD9])
+        let thought = Thought(body: "写真付き")
+        try repository.create(thought, authorPersonaID: Persona.defaultHumanID, mentions: [], photoJPEG: jpeg)
+        #expect(try fixture.repository().fetchThoughtPhoto(id: thought.id) == jpeg)
+
+        let destination = fixture.directory.appendingPathComponent("snapshot.sqlite3")
+        try repository.createSnapshot(at: destination)
+        let snapshot = try SQLiteThoughtRepository(databaseURL: destination)
+        #expect(try snapshot.fetchThoughtPhoto(id: thought.id) == jpeg)
+        #expect(try repository.softDelete(id: thought.id, at: Date()))
+        #expect(try repository.fetchThoughtPhoto(id: thought.id) == nil)
+    }
+
+    @Test func photoPresenceBatchExcludesDeletedAndMissingThoughts() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let repository = try fixture.repository()
+        let withPhoto = Thought(body: "写真つき")
+        let deletedPhoto = Thought(body: "削除する写真")
+        let withoutPhoto = Thought(body: "本文のみ")
+        let jpeg = Data([0xFF, 0xD8, 0xFF, 0xD9])
+        for thought in [withPhoto, deletedPhoto] {
+            try repository.create(thought, authorPersonaID: Persona.defaultHumanID, mentions: [], photoJPEG: jpeg)
+        }
+        try repository.create(withoutPhoto)
+        _ = try repository.softDelete(id: deletedPhoto.id, at: Date())
+        let ids = (0..<450).map { _ in UUID() } + Array(repeating: withPhoto.id, count: 5) + [deletedPhoto.id, withoutPhoto.id]
+        #expect(try repository.fetchThoughtPhotoIDs(for: ids) == [withPhoto.id])
+        #expect(try repository.fetchThoughtPhotoIDs(for: []).isEmpty)
+    }
+
+    @Test func thoughtPhotoIsRolledBackWhenMentionFails() throws {
+        let fixture = try Fixture(); defer { fixture.remove() }
+        let repository = try fixture.repository()
+        let thought = Thought(body: "写真付き")
+        let mention = ThoughtMention(thoughtID: thought.id, personaID: UUID(), handleSnapshot: "missing", rangeLocation: 0, rangeLength: 0)
+        #expect(throws: SQLiteThoughtRepositoryError.self) {
+            try repository.create(thought, authorPersonaID: Persona.defaultHumanID, mentions: [mention], photoJPEG: Data([0xFF, 0xD8, 0xFF, 0xD9]))
+        }
+        #expect(try repository.fetchTimeline().isEmpty)
+        #expect(try repository.fetchThoughtPhoto(id: thought.id) == nil)
+    }
+
     @Test func createsManifestAndRotatesExactlyTwoGenerations() throws {
         let fixture = try Fixture(); defer { fixture.remove() }
         let destination = fixture.directory.appendingPathComponent("Files", isDirectory: true)
@@ -1173,7 +1489,7 @@ struct ExternalBackupTests {
         #expect(analytics.dailyCounts.first?.count == 1)
         #expect(analytics.dailyCounts.last?.count == 2)
         #expect(try repository.fetchAll() == before)
-        #expect(SQLiteThoughtRepository.schemaVersion == 22)
+        #expect(SQLiteThoughtRepository.schemaVersion == 32)
     }
 
     @Test func emptyLocalAnalyticsReturnsZeroFilledDistributions() throws {
@@ -1300,6 +1616,193 @@ struct ExternalBackupTests {
 
 @Suite("Personas", .serialized)
 struct PersonaTests {
+    @Test func speakingRhythmHasWeightedVariation() {
+        let draws = (0..<100).map { AIPersonaSpeakingRhythm.select(draw: $0) }
+        #expect(draws.filter { $0 == .brief }.count == 25)
+        #expect(draws.filter { $0 == .conversational }.count == 40)
+        #expect(draws.filter { $0 == .reflective }.count == 35)
+    }
+
+    @Test func speakingRhythmReachesRepliesPostsAndNewsWithoutChangingRequest() throws {
+        let persona = Persona(displayName: "Mio", kind: .ai)
+        let configuration = AIPersonaConfiguration(personaID: persona.id, role: "話し相手", instructions: "穏やかな口調")
+        let target = Thought(body: "新しい企画を考えたい")
+        let human = Persona(displayName: "自分", kind: .human)
+        let context = AIReplyContext(entries: [.init(thought: target, author: human)], targetThoughtID: target.id, relations: [])
+        let request = "具体例を含めて詳しく説明して"
+        for rhythm in AIPersonaSpeakingRhythm.allCases {
+            let reply = try AIThoughtReplyPrompt.prepare(persona: persona, configuration: configuration,
+                targetThought: target, userRequest: request, context: context, speakingRhythm: rhythm)
+            let post = try AIPostPrompt.prepare(persona: persona, configuration: configuration,
+                userRequest: request, speakingRhythm: rhythm)
+            let news = try AIPostPrompt.prepare(persona: persona, configuration: configuration,
+                userRequest: request, webSearch: true, speakingRhythm: rhythm)
+            for previewRequest in [reply.request, post.request, news.request] {
+                #expect(previewRequest.prompt.contains(rhythm.promptSection))
+                #expect(previewRequest.prompt.contains("ユーザーの明示的な長さ・形式の指定"))
+                #expect(previewRequest.prompt.contains("穏やかな口調"))
+                #expect(previewRequest.prompt.contains("最大4,000文字") || previewRequest.prompt.contains("最大4000文字"))
+                #expect(previewRequest.prompt.contains("本文にURLを記載しない"))
+            }
+            #expect(reply.userRequest == request)
+            #expect(post.userRequest == request)
+            #expect(news.request.webSearch)
+        }
+    }
+
+    @Test func personaArchiveRestoresSettingsAndPreservesAuthorship() throws {
+        let fixture = try Fixture(); defer { fixture.remove() }
+        let repository = try fixture.repository()
+        let original = Persona(displayName: "元の名前", handle: "archive_ai", kind: .ai)
+        try repository.createAIPersona(original, configuration: .init(personaID: original.id, role: "案内", instructions: "簡潔に"))
+        let thought = Thought(body: "投稿済み")
+        try repository.create(thought, authorPersonaID: original.id)
+        var edited = original
+        edited.displayName = "新しい名前"
+        edited.deletedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        let newPersona = Persona(displayName: "追加", handle: "new_ai", kind: .ai)
+        let configuration = AIPersonaConfiguration(personaID: edited.id, role: "整理", instructions: "日本語で", autoReplyEnabled: false, provider: .openAI)
+        let archive = AIPersonaArchive(personas: [
+            .init(persona: edited, configuration: configuration, externalBrain: .init(personaID: edited.id, enabled: true, agentPath: "agents/AGENT.md"), automaticPostEnabled: true, automaticNewsTopics: "Swift", automaticPostTopicMode: .continueTopic),
+            .init(persona: newPersona, configuration: nil, externalBrain: .init(personaID: newPersona.id))
+        ])
+        let decoded = try AIPersonaArchive.read(archive.jsonData())
+        #expect(decoded.personas[0].automaticNewsTopics == "Swift")
+        #expect(decoded.personas[0].automaticPostTopicMode == .continueTopic)
+        #expect(decoded.personas[1].automaticPostTopicMode == nil)
+        #expect(decoded.personas[0].externalBrain == archive.personas[0].externalBrain)
+        try repository.importAIPersonas(decoded)
+        try repository.importAIPersonas(decoded)
+
+        #expect(try repository.fetchPersona(for: thought.id)?.id == original.id)
+        #expect(try repository.fetchPersona(for: thought.id)?.displayName == edited.displayName)
+        #expect(try repository.fetchPersonas(includeInactive: false).filter { $0.kind == .ai }.map(\.id) == [newPersona.id])
+        let restored = try #require(repository.fetchAIConfigurations()[original.id])
+        #expect(restored.instructions == "日本語で")
+        #expect(restored.provider == .openAI)
+        #expect(!restored.autoReplyEnabled)
+    }
+
+    @Test func builtInSkillsPersistAndOlderArchivePreservesThem() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let repository = try fixture.repository()
+        let persona = Persona(displayName: "整理担当", handle: "skill_ai", kind: .ai)
+        var configuration = AIPersonaConfiguration(
+            personaID: persona.id, role: "穏やかな相棒", instructions: "丁寧に話す",
+            enabledSkills: [.organize, .review]
+        )
+        try repository.createAIPersona(persona, configuration: configuration)
+        let reopened = try fixture.repository()
+        #expect(try reopened.fetchAIConfigurations()[persona.id]?.enabledSkills == [.organize, .review])
+        let archive = AIPersonaArchive(personas: [
+            .init(persona: persona, configuration: configuration, externalBrain: .init(personaID: persona.id))
+        ])
+        let decoded = try AIPersonaArchive.read(archive.jsonData())
+        #expect(decoded.personas.first?.configuration?.enabledSkills == [.organize, .review])
+        configuration.enabledSkills = nil
+        try reopened.importAIPersonas(.init(personas: [
+            .init(persona: persona, configuration: configuration, externalBrain: .init(personaID: persona.id))
+        ]))
+        #expect(try reopened.fetchAIConfigurations()[persona.id]?.enabledSkills == [.organize, .review])
+        configuration.enabledSkills = []
+        try reopened.saveAIConfiguration(configuration)
+        #expect(try reopened.fetchAIConfigurations()[persona.id]?.enabledSkills == [])
+    }
+
+    @Test func v26UpgradeAddsSkillsWithoutChangingPersona() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let repository = try fixture.repository()
+        let persona = Persona(displayName: "創作担当", handle: "creative_ai", kind: .ai)
+        try repository.createAIPersona(persona, configuration: .init(personaID: persona.id, role: "創作の相棒", instructions: "言葉を大切に"))
+        try fixture.executeSQL("ALTER TABLE ai_persona_configurations DROP COLUMN skills_json; DROP TABLE IF EXISTS cloud_workspace_posts; DROP TABLE IF EXISTS cloud_persona_sync; PRAGMA user_version = 26")
+        let migrated = try fixture.repository()
+        let configuration = try #require(try migrated.fetchAIConfigurations()[persona.id])
+        #expect(configuration.enabledSkills == [])
+        #expect(configuration.role == "創作の相棒")
+    }
+
+    @Test func enabledSkillsSeparateExpertiseAndAPIContextIsBounded() throws {
+        let persona = Persona(displayName: "Mio", kind: .ai)
+        var configuration = AIPersonaConfiguration(personaID: persona.id, role: "創作の相棒", instructions: "柔らかな口調", enabledSkills: [.create])
+        let target = Thought(body: "この企画を考えたい")
+        let human = Persona(displayName: "自分", kind: .human)
+        let prior = Thought(body: String(repeating: "あ", count: 3_000) + "古い会話の末尾")
+        let context = AIReplyContext(entries: [.init(thought: prior, author: human), .init(thought: target, author: human)], targetThoughtID: target.id, relations: [])
+        let history = (0..<8).map { Thought(body: String(repeating: "い", count: 1_000) + "発言の末尾\($0)") }
+        let preview = try AIThoughtReplyPrompt.prepare(persona: persona, configuration: configuration,
+            targetThought: target, userRequest: "案をください", context: context, personaStatements: history)
+        #expect(preview.request.prompt.contains("発想・創作:"))
+        #expect(!preview.request.prompt.contains("検証・レビュー:"))
+        #expect(!preview.request.prompt.contains("古い会話の末尾"))
+        #expect(!preview.request.prompt.contains("発言の末尾"))
+        #expect(preview.request.prompt.components(separatedBy: target.body).count == 2)
+        #expect(preview.request.prompt.contains("柔らかな口調"))
+        configuration.enabledSkills = [.review]
+        let post = try AIPostPrompt.prepare(persona: persona, configuration: configuration, userRequest: "点検してください", webSearch: true)
+        #expect(post.request.prompt.contains("検証・レビュー:"))
+        #expect(!post.request.prompt.contains("発想・創作:"))
+    }
+
+    @Test func characterParametersReachAPIPromptsAndSurviveOlderArchives() throws {
+        let fixture = try Fixture(); defer { fixture.remove() }
+        let repository = try fixture.repository()
+        let persona = Persona(displayName: "ノア", kind: .ai)
+        let parameters: [AIPersonaCharacterParameter] = [
+            .init(name: "口調", value: "穏やかに話す"),
+            .init(name: "判断の軸", value: "長期的な影響を重視する")
+        ]
+        var configuration = AIPersonaConfiguration(personaID: persona.id, role: "整理", instructions: "日本語で", characterParameters: parameters)
+        let brain = PersonaExternalBrainConfiguration(personaID: persona.id)
+        func importConfiguration(_ value: AIPersonaConfiguration) throws {
+            let archive = AIPersonaArchive(personas: [.init(persona: persona, configuration: value, externalBrain: brain)])
+            try repository.importAIPersonas(AIPersonaArchive.read(archive.jsonData()))
+        }
+        try importConfiguration(configuration)
+        // An older archive omits characterParameters.
+        configuration.characterParameters = nil
+        try importConfiguration(configuration)
+        let restored = try #require(fixture.repository().fetchAIConfigurations()[persona.id])
+        #expect(restored.characterParameters == parameters)
+
+        let target = Thought(body: "この案をどう思う？")
+        let human = try repository.fetchDefaultHumanPersona()
+        let context = AIReplyContext(entries: [.init(thought: target, author: human)], targetThoughtID: target.id, relations: [])
+        let reply = try AIThoughtReplyPrompt.prepare(persona: persona, configuration: restored, targetThought: target, userRequest: "返信してください", context: context)
+        let post = try AIPostPrompt.prepare(persona: persona, configuration: restored, userRequest: "投稿してください")
+        let news = try AIPostPrompt.prepare(persona: persona, configuration: restored, userRequest: "ニュースを探してください", webSearch: true)
+        for request in [reply.request, post.request, news.request] {
+            #expect(request.prompt.contains("口調: 穏やかに話す"))
+            #expect(request.prompt.contains("判断の軸: 長期的な影響を重視する"))
+        }
+        #expect(news.request.provider == .openAI)
+
+        configuration.characterParameters = []
+        try importConfiguration(configuration)
+        #expect(try repository.fetchAIConfigurations()[persona.id]?.characterParameters == [])
+    }
+
+    @Test func personaArchiveRejectsConflictsWithoutSavingEarlierRows() throws {
+        let fixture = try Fixture(); defer { fixture.remove() }
+        let repository = try fixture.repository()
+        let candidate = Persona(displayName: "追加", handle: "new_ai", kind: .ai)
+        let human = try repository.fetchDefaultHumanPersona()
+        let collision = Persona(displayName: "重複", handle: human.handle, kind: .ai)
+        let first = AIPersonaArchive.Entry(persona: candidate, configuration: nil, externalBrain: .init(personaID: candidate.id))
+        let second = AIPersonaArchive.Entry(persona: collision, configuration: nil, externalBrain: .init(personaID: collision.id))
+        #expect(throws: AIPersonaArchive.ArchiveError.conflict(human.handle)) {
+            try repository.importAIPersonas(.init(personas: [first, second]))
+        }
+        #expect(try repository.fetchPersonas(includeInactive: true).map(\.id) == [human.id])
+        #expect(throws: AIPersonaArchive.ArchiveError.duplicate) {
+            try repository.importAIPersonas(.init(personas: [first, first]))
+        }
+        #expect(throws: AIPersonaArchive.ArchiveError.unsupportedVersion(2)) {
+            try AIPersonaArchive.read(Data(#"{"version":2}"#.utf8))
+        }
+    }
+
     @Test func handlesNormalizeValidateRemainUniqueAndKeepActorIdentity() throws {
         #expect(ActorHandle.normalize("Masaya_01") == "masaya_01")
         #expect(ActorHandle.normalize("ab") == nil)
@@ -1483,6 +1986,214 @@ struct PersonaTests {
         #expect(preview.request.prompt.contains("送信を押す") == false)
     }
 
+    @Test func aiProfileUpdateRollsBackIdentityIfConfigurationFails() throws {
+        let fixture = try Fixture(); defer { fixture.remove() }
+        let repository = try fixture.repository()
+        let original = Persona(displayName: "元の名前", handle: "original_ai", kind: .ai)
+        let configuration = AIPersonaConfiguration(personaID: original.id, role: "相棒", instructions: "短く話す")
+        try repository.createAIPersona(original, configuration: configuration)
+
+        var edited = original
+        edited.displayName = "更新した名前"
+        edited.handle = "updated_ai"
+        let invalid = AIPersonaConfiguration(personaID: original.id, role: "", instructions: "短く話す")
+        #expect(throws: SQLiteThoughtRepositoryError.self) {
+            try repository.updateAIPersona(edited, configuration: invalid)
+        }
+        let unchanged = try #require(repository.fetchPersonas(includeInactive: false).first { $0.id == original.id })
+        #expect(unchanged.displayName == original.displayName)
+        #expect(unchanged.handle == original.handle)
+        #expect(try repository.fetchAIConfigurations()[original.id]?.role == configuration.role)
+
+        let valid = AIPersonaConfiguration(personaID: original.id, role: "観察役", instructions: "静かに話す", provider: .openAI)
+        try repository.updateAIPersona(edited, configuration: valid)
+        let reopened = try fixture.repository()
+        #expect(try reopened.fetchPersonas(includeInactive: false).first { $0.id == original.id }?.handle == edited.handle)
+        #expect(try reopened.fetchAIConfigurations()[original.id]?.provider == .openAI)
+    }
+
+    @Test func generatedPostPersistsExplicitSourceLink() async throws {
+        let fixture = try Fixture(); defer { fixture.remove() }
+        let repository = try fixture.repository()
+        let persona = Persona(displayName: "ニュース係", kind: .ai)
+        let configuration = AIPersonaConfiguration(personaID: persona.id, role: "話題を拾う", instructions: "短く書く")
+        try repository.createAIPersona(persona, configuration: configuration)
+        let preview = try AIPostPrompt.prepare(persona: persona, configuration: configuration, userRequest: "記事への感想")
+        #expect(preview.request.prompt.contains("本文にURLを記載しないでください"))
+        let url = try #require(URL(string: "https://example.com/article"))
+        let thought = try await GenerateAIPost(client: MockReviewSummaryClient(text: "公開日が楽しみ。"), repository: repository)(
+            preview: preview, sourceURL: url
+        )
+        let reopened = try fixture.repository()
+        #expect(try reopened.fetchByID(thought.id)?.body == "公開日が楽しみ。\n\n出典: https://example.com/article")
+    }
+
+    @Test func automaticNewsLimitCountsOnlyPublishedPostsAndResetsAtMidnight() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Asia/Tokyo"))
+        let day = calendar.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000))
+        let nextDay = try #require(calendar.date(byAdding: .day, value: 1, to: day))
+        var state = AutomaticNewsPostState()
+        for offset in 0..<20 {
+            let date = day.addingTimeInterval(Double(offset))
+            state.recordFailure(at: date)
+            #expect(state.publications(on: date, calendar: calendar) == offset)
+            state.recordResult(at: date, published: false, calendar: calendar)
+            #expect(state.publications(on: date, calendar: calendar) == offset)
+            #expect(state.retryDate == nil)
+            state.recordResult(at: date, published: true, calendar: calendar)
+        }
+        #expect(state.nextAttempt(on: day, calendar: calendar) == nextDay)
+        #expect(state.publications(on: nextDay, calendar: calendar) == 0)
+        #expect(state.nextAttempt(on: nextDay, calendar: calendar) == nextDay)
+    }
+
+    @Test func automaticNewsRetriesStopAfterThreeImmediateAndTenDelayedFailures() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let calendar = Calendar(identifier: .gregorian)
+        var state = AutomaticNewsPostState()
+        for _ in 0..<3 {
+            state.recordFailure(at: now)
+            #expect(state.nextAttempt(on: now, calendar: calendar) == now)
+        }
+        state.recordFailure(at: now)
+        for retry in 1...10 {
+            let due = now.addingTimeInterval(Double(retry) * 600)
+            #expect(state.nextAttempt(on: due.addingTimeInterval(-1), calendar: calendar) == due)
+            state.recordFailure(at: due)
+        }
+        let restored = try PropertyListDecoder().decode(
+            AutomaticNewsPostState.self, from: PropertyListEncoder().encode(state)
+        )
+        #expect(restored.isStopped)
+        #expect(restored.nextAttempt(on: now.addingTimeInterval(86_400), calendar: calendar) == nil)
+        state.resetRetries()
+        #expect(state.nextAttempt(on: now, calendar: calendar) == now)
+    }
+
+    @Test(arguments: AutomaticPostTopicMode.allCases)
+    func webNewsUsesTopicModeAndCapsRecentStatements(mode: AutomaticPostTopicMode) throws {
+        let persona = Persona(displayName: "ミオ", handle: "mio", kind: .ai)
+        let configuration = AIPersonaConfiguration(personaID: persona.id, role: "案内", instructions: "日本語で")
+        let history = [Thought(body: "最新の話題" + String(repeating: "あ", count: 500) + "長文の末尾")] +
+            (2...21).map { Thought(body: "過去の話題\($0)件目") }
+        let preview = try AIPostPrompt.prepare(
+            persona: persona, configuration: configuration, userRequest: "ニュースを探してください",
+            webSearch: true, automaticTopicMode: mode, recentStatements: history
+        )
+
+        #expect(preview.request.prompt.contains(mode == .continueTopic ? "進展や別の視点" : "話題の重複"))
+        #expect(preview.request.prompt.contains("最新の話題"))
+        #expect(preview.request.prompt.contains("過去の話題20件目"))
+        #expect(!preview.request.prompt.contains("過去の話題21件目"))
+        #expect(!preview.request.prompt.contains("長文の末尾"))
+        #expect(preview.userRequest == "ニュースを探してください")
+
+        let firstPost = try AIPostPrompt.prepare(
+            persona: persona, configuration: configuration, userRequest: "ニュースを探してください",
+            webSearch: true, automaticTopicMode: mode
+        )
+        #expect(firstPost.request.prompt.contains("関心分野の中から新しい話題を選んでください"))
+    }
+
+    @Test func webNewsKeepsPersonaConfigurationAndOnlySavesNewCitedArticles() async throws {
+        let repository = MemoryThoughtRepository()
+        let persona = Persona(displayName: "Mio", kind: .ai)
+        let configuration = AIPersonaConfiguration(personaID: persona.id, role: "技術好き", instructions: "短く話す", provider: .gemini)
+        try repository.createAIPersona(persona, configuration: configuration)
+        let preview = try AIPostPrompt.prepare(persona: persona, configuration: configuration, userRequest: "科学技術", webSearch: true)
+        #expect(preview.request.provider == .openAI)
+        #expect(preview.request.prompt.contains(configuration.instructions))
+        let url = try #require(URL(string: "https://example.com/news"))
+
+        for (text, citedURLs, seen) in [("見送り", [url], []), ("新しい記事", [], []), ("既出記事", [url], [url])] {
+            let response = ReviewSummaryResponse(text: text, provider: "openai", model: "test", citedURLs: citedURLs)
+            let generator = GenerateAIPost(client: MockReviewSummaryClient(response: response), repository: repository)
+            #expect(try await generator.news(preview: preview, excluding: seen) == nil)
+        }
+        #expect(try repository.fetchAll().isEmpty)
+
+        let response = ReviewSummaryResponse(text: "この続報は気になる。", provider: "openai", model: "test", citedURLs: [url])
+        let generator = GenerateAIPost(client: MockReviewSummaryClient(response: response), repository: repository)
+        #expect(try await generator.news(preview: preview, excluding: []) == url)
+        let thought = try #require(repository.fetchAll().first)
+        #expect(thought.body == "この続報は気になる。\n\n出典: https://example.com/news")
+        #expect(try repository.fetchPersona(for: thought.id)?.id == persona.id)
+        #expect(try repository.fetchAIConfigurations()[persona.id] == configuration)
+    }
+
+    @Test func sqliteNewsDeduplicatesAfterReopenAndRollsBackSourceWhenPostFails() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let repository = try fixture.repository()
+        let persona = Persona(displayName: "ニュース担当", handle: "news", kind: .ai)
+        try repository.createAIPersona(persona, configuration: .init(personaID: persona.id, role: "技術", instructions: "短く話す"))
+        let original = try #require(URL(string: "https://EXAMPLE.com/news/?utm_source=test#top"))
+        let equivalent = try #require(URL(string: "https://example.com:443/news"))
+        let existing = Thought(body: "既存の投稿")
+        try repository.create(existing)
+        func generation(for thought: Thought) -> AIPostGeneration {
+            .init(thoughtID: thought.id, personaID: persona.id, userRequest: "ニュース", provider: "openai", model: "test", promptVersion: 1, generatedAt: thought.createdAt)
+        }
+        #expect(throws: SQLiteThoughtRepositoryError.self) {
+            try repository.saveGeneratedNews(existing, authorPersonaID: persona.id, generation: generation(for: existing), source: original)
+        }
+        #expect(try repository.recentNewsSources(for: persona.id, limit: 10).isEmpty)
+        let first = Thought(body: "ニュース1")
+        #expect(try repository.saveGeneratedNews(first, authorPersonaID: persona.id, generation: generation(for: first), source: original))
+        let reopened = try fixture.repository()
+        let duplicate = Thought(body: "同じニュース")
+        #expect(try !reopened.saveGeneratedNews(duplicate, authorPersonaID: persona.id, generation: generation(for: duplicate), source: equivalent))
+        #expect(try reopened.fetchByID(duplicate.id) == nil)
+        #expect(try reopened.recentNewsSources(for: persona.id, limit: 10) == [original])
+        let otherArticle = try #require(URL(string: "https://example.com/news?id=2"))
+        let other = Thought(body: "別の記事")
+        #expect(try reopened.saveGeneratedNews(other, authorPersonaID: persona.id, generation: generation(for: other), source: otherArticle))
+    }
+
+    @Test func upgradesV25AndRecoversPreviouslyPublishedNews() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let repository = try fixture.repository()
+        let persona = Persona(displayName: "ニュース担当", handle: "news", kind: .ai)
+        try repository.createAIPersona(persona, configuration: .init(personaID: persona.id, role: "技術", instructions: "短く話す"))
+        let source = try #require(URL(string: "https://example.com/news"))
+        let thought = Thought(body: "技術ニュース\n\n出典: \(source.absoluteString)")
+        let generation = AIPostGeneration(thoughtID: thought.id, personaID: persona.id,
+            userRequest: "Web検索で、以下の関心分野に直接関係するニュースを探してください。",
+            provider: "openai", model: "test", promptVersion: 1, generatedAt: thought.createdAt)
+        try repository.saveGeneratedThought(thought, authorPersonaID: persona.id, generation: generation)
+        try fixture.executeSQL("DROP TABLE automatic_news_sources; DROP TABLE IF EXISTS cloud_workspace_posts; DROP TABLE IF EXISTS cloud_persona_sync; PRAGMA user_version = 25")
+        let upgraded = try fixture.repository()
+        #expect(try upgraded.recentNewsSources(for: persona.id, limit: 10) == [source])
+        #expect(try upgraded.fetchByID(thought.id)?.body == thought.body)
+    }
+
+    @Test func generatedNewsImageIsStoredWithThePublishedThought() async throws {
+        let fixture = try Fixture(); defer { fixture.remove() }
+        let repository = try fixture.repository()
+        let persona = Persona(displayName: "Mio", kind: .ai)
+        let configuration = AIPersonaConfiguration(personaID: persona.id, role: "技術", instructions: "短く話す")
+        try repository.createAIPersona(persona, configuration: configuration)
+        let preview = try AIPostPrompt.prepare(persona: persona, configuration: configuration, userRequest: "科学技術", webSearch: true)
+        let url = try #require(URL(string: "https://example.com/news"))
+        let response = ReviewSummaryResponse(text: "ニュース本文", provider: "openai", model: "test", citedURLs: [url])
+        let generator = GenerateAIPost(client: MockReviewSummaryClient(response: response), repository: repository)
+        let id = UUID()
+        let jpeg = Data([0xFF, 0xD8, 0xFF, 0xD9])
+        #expect(try await generator.news(preview: preview, excluding: [], thoughtID: id) == url)
+        #expect(try repository.fetchThoughtPhoto(id: id) == nil)
+        try repository.attachGeneratedThoughtPhoto(jpeg, id: id)
+        #expect(try fixture.repository().fetchThoughtPhoto(id: id) == jpeg)
+        #expect(try repository.fetchByID(id)?.body.contains("ニュース本文") == true)
+
+        let human = Thought(body: "人間の投稿")
+        try repository.create(human)
+        #expect(throws: SQLiteThoughtRepositoryError.self) {
+            try repository.attachGeneratedThoughtPhoto(jpeg, id: human.id)
+        }
+    }
+
     @Test func repairsMissingColumnsInExistingV13DatabaseWithoutLosingAIPostData() async throws {
         let fixture = try Fixture(); defer { fixture.remove() }
         let persona = Persona(displayName: "既存AI", kind: .ai)
@@ -1556,8 +2267,11 @@ struct PersonaTests {
         let configuration = AIPersonaConfiguration(personaID: persona.id, role: "補助", instructions: "簡潔に")
         try repository.createAIPersona(persona, configuration: configuration)
         let preview = try AIPostPrompt.prepare(persona: persona, configuration: configuration, userRequest: "投稿して")
-        await #expect(throws: AIPostError.responseTooLong) { try await GenerateAIPost(client: MockReviewSummaryClient(text: String(repeating: "あ", count: 141)), repository: repository)(preview: preview) }
+        await #expect(throws: AIPostError.responseTooLong) { try await GenerateAIPost(client: MockReviewSummaryClient(text: String(repeating: "あ", count: 4_001)), repository: repository)(preview: preview) }
         #expect(try repository.fetchTimeline().isEmpty)
+        let body = String(repeating: "あ", count: 4_000)
+        let thought = try await GenerateAIPost(client: MockReviewSummaryClient(text: body), repository: repository)(preview: preview)
+        #expect(try fixture.repository().fetchByID(thought.id)?.body == body)
     }
 
     @Test func aiPersonaProviderPersistsAndFreezesIntoGenerationRequest() throws {
@@ -1580,7 +2294,7 @@ struct PersonaTests {
         #expect(preview.request.provider == .openAI)
         #expect(preview.request.generationProfile == .concisePersona)
         #expect(preview.request.generationProfile.reasoningEffort == .low)
-        #expect(preview.request.generationProfile.maxOutputTokens == 1_024)
+        #expect(preview.request.generationProfile.maxOutputTokens == 8_192)
         #expect(try fixture.sqliteUserVersion() == SQLiteThoughtRepository.schemaVersion)
     }
 
@@ -1605,7 +2319,7 @@ struct PersonaTests {
         let target = Thought(body: "最近、開発ツールを作りすぎている気がする")
         let context = AIReplyContext(entries: [AIReplyContextEntry(thought: target, author: Persona(displayName: "自分", kind: .human))], targetThoughtID: target.id, relations: [])
         let preview = try AIThoughtReplyPrompt.prepare(persona: persona, configuration: configuration, targetThought: target, userRequest: "意見をください", context: context)
-        #expect(preview.request.prompt.contains("ノア")); #expect(preview.request.prompt.contains(configuration.role)); #expect(preview.request.prompt.contains(configuration.instructions)); #expect(preview.request.prompt.contains(target.body)); #expect(preview.request.prompt.contains("140文字以内"))
+        #expect(preview.request.prompt.contains("ノア")); #expect(preview.request.prompt.contains(configuration.role)); #expect(preview.request.prompt.contains(configuration.instructions)); #expect(preview.request.prompt.contains(target.body)); #expect(preview.request.prompt.contains("最大4000文字"))
         #expect(preview.request.prompt.contains("意見をください")); #expect(preview.request.prompt.contains("[Human: 自分]")); #expect(preview.request.prompt.contains("返信対象:"))
     }
 
@@ -1619,7 +2333,7 @@ struct PersonaTests {
         let context = try repository.loadAIReplyContext(targetThoughtID: target.id, maximumEntries: 5)
         let preview = try AIThoughtReplyPrompt.prepare(persona: persona, configuration: configuration, targetThought: target, userRequest: "返信して", context: context)
         await #expect(throws: AIPostError.emptyResponse) { try await GenerateAIThoughtReply(client: MockReviewSummaryClient(text: "  \n"), repository: repository)(preview: preview) }
-        await #expect(throws: AIPostError.responseTooLong) { try await GenerateAIThoughtReply(client: MockReviewSummaryClient(text: String(repeating: "あ", count: 141)), repository: repository)(preview: preview) }
+        await #expect(throws: AIPostError.responseTooLong) { try await GenerateAIThoughtReply(client: MockReviewSummaryClient(text: String(repeating: "あ", count: 4_001)), repository: repository)(preview: preview) }
         var inactive = persona; inactive.deletedAt = Date()
         #expect(throws: AIPostError.inactivePersona) { try AIThoughtReplyPrompt.prepare(persona: inactive, configuration: configuration, targetThought: target, userRequest: "返信して", context: context) }
         var deleted = target; deleted.deletedAt = Date()
@@ -1639,13 +2353,19 @@ struct PersonaTests {
         try repository.create(target, authorPersonaID: Persona.defaultHumanID, mentionedPersonaID: persona.id)
         let context = try repository.loadAIReplyContext(targetThoughtID: target.id, maximumEntries: 5)
         #expect(context.entries.last?.thought == target)
-        let preview = try AIThoughtReplyPrompt.prepare(persona: persona, configuration: configuration, targetThought: target, userRequest: "返信して", context: context)
+        let source = ExternalBrainRetrievedChunk(documentPath: "\(UUID().uuidString)/memo.md", title: "メモ", heading: "背景", excerpt: "返信で渡した資料の抜粋", routeRank: 0, project: "", status: "", priority: "", updated: "", relevance: 1)
+        let libraryContext = ExternalBrainContext(agentPath: "資料", role: "", routes: [], rules: [], chunks: [source])
+        let preview = try AIThoughtReplyPrompt.prepare(persona: persona, configuration: configuration, targetThought: target, userRequest: "返信して", context: context, externalBrain: libraryContext)
+        #expect(preview.request.prompt.contains(source.excerpt))
         let firstID = UUID()
-        _ = try await GenerateAIThoughtReply(client: MockReviewSummaryClient(text: "一つ目の返信"), repository: repository)(preview: preview, now: Date(timeIntervalSince1970: 10), thoughtID: firstID)
+        let body = String(repeating: "👨‍👩‍👧‍👦", count: 4_000)
+        _ = try await GenerateAIThoughtReply(client: MockReviewSummaryClient(text: body), repository: repository)(preview: preview, now: Date(timeIntervalSince1970: 10), thoughtID: firstID)
+        #expect(try fixture.repository().fetchByID(firstID)?.body == body)
         await #expect(throws: AIPostError.duplicateReply) { try await GenerateAIThoughtReply(client: MockReviewSummaryClient(text: "二つ目の返信"), repository: repository)(preview: preview) }
         #expect(try repository.fetchAIReplies(to: target.id).map(\.id) == [firstID])
         #expect(try repository.fetchBySourceThoughtID(firstID).first?.type == .repliesTo)
-        let generation = try repository.fetchAIPostGeneration(for: firstID)
+        let generation = try fixture.repository().fetchAIPostGeneration(for: firstID)
+        #expect(generation?.sources == [source])
         #expect(generation?.kind == .reply); #expect(generation?.replyTargetThoughtID == target.id); #expect(generation?.personaID == persona.id)
         #expect(try repository.fetchContinuations(of: target.id).isEmpty)
     }
@@ -1800,6 +2520,28 @@ private struct Fixture {
         try SQLiteThoughtRepository(databaseURL: databaseURL, legacyJSONURL: jsonURL)
     }
 
+    func executeSQL(_ sql: String) throws {
+        var database: OpaquePointer?
+        guard sqlite3_open(databaseURL.path, &database) == SQLITE_OK, let database else {
+            throw SQLiteThoughtRepositoryError.open("test setup")
+        }
+        defer { sqlite3_close(database) }
+        guard sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK else {
+            throw SQLiteThoughtRepositoryError.database(String(cString: sqlite3_errmsg(database)))
+        }
+    }
+
+    func removePhotoTableAndMarkV24() throws {
+        var database: OpaquePointer?
+        guard sqlite3_open(databaseURL.path, &database) == SQLITE_OK, let database else {
+            throw SQLiteThoughtRepositoryError.open("test setup")
+        }
+        defer { sqlite3_close(database) }
+        guard sqlite3_exec(database, "DROP TABLE thought_photos; DROP TABLE IF EXISTS cloud_workspace_posts; DROP TABLE IF EXISTS cloud_persona_sync; PRAGMA user_version = 24", nil, nil, nil) == SQLITE_OK else {
+            throw SQLiteThoughtRepositoryError.database(String(cString: sqlite3_errmsg(database)))
+        }
+    }
+
     func writeLegacyJSON(_ thoughts: [Thought]) throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -1818,7 +2560,7 @@ private struct Fixture {
             CREATE TABLE thoughts (id TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL, deleted_at REAL NULL);
             CREATE TABLE migrations (name TEXT PRIMARY KEY NOT NULL, completed_at REAL NOT NULL);
             INSERT INTO thoughts VALUES ('\(thought.id.uuidString)', '\(escapedBody)', \(thought.createdAt.timeIntervalSince1970), \(thought.updatedAt.timeIntervalSince1970), \(deleted));
-            PRAGMA user_version = 1;
+            DROP TABLE IF EXISTS cloud_workspace_posts; DROP TABLE IF EXISTS cloud_persona_sync; PRAGMA user_version = 1;
             """
         guard sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK else {
             throw SQLiteThoughtRepositoryError.database(String(cString: sqlite3_errmsg(database)))
@@ -1838,7 +2580,7 @@ private struct Fixture {
             CREATE TABLE thought_relations (id TEXT PRIMARY KEY NOT NULL, source_thought_id TEXT NOT NULL REFERENCES thoughts(id), target_thought_id TEXT NOT NULL REFERENCES thoughts(id), relation_type TEXT NOT NULL CHECK (relation_type = 'continues'), created_at REAL NOT NULL, CHECK (source_thought_id <> target_thought_id), UNIQUE (source_thought_id, target_thought_id, relation_type));
             CREATE TABLE review_summaries (id TEXT PRIMARY KEY NOT NULL, period_start REAL NOT NULL, period_end REAL NOT NULL, content TEXT NOT NULL, created_at REAL NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, prompt_version INTEGER NOT NULL, thought_count INTEGER NOT NULL CHECK (thought_count > 0), CHECK (period_start < period_end));
             INSERT INTO thoughts VALUES ('\(thought.id.uuidString)', '\(escapedBody)', \(thought.createdAt.timeIntervalSince1970), \(thought.updatedAt.timeIntervalSince1970), NULL);
-            PRAGMA user_version = 3;
+            DROP TABLE IF EXISTS cloud_workspace_posts; DROP TABLE IF EXISTS cloud_persona_sync; PRAGMA user_version = 3;
             """
         guard sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK else {
             throw SQLiteThoughtRepositoryError.database(String(cString: sqlite3_errmsg(database)))
@@ -1877,7 +2619,7 @@ private struct Fixture {
             ALTER TABLE knowledge_documents DROP COLUMN archived_at;
             ALTER TABLE knowledge_documents DROP COLUMN retrieval_count;
             ALTER TABLE knowledge_documents DROP COLUMN last_retrieved_at;
-            PRAGMA user_version = 13;
+            DROP TABLE IF EXISTS cloud_workspace_posts; DROP TABLE IF EXISTS cloud_persona_sync; PRAGMA user_version = 13;
             """
         guard sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK else {
             throw SQLiteThoughtRepositoryError.database(String(cString: sqlite3_errmsg(database)))
@@ -1906,7 +2648,7 @@ private struct Fixture {
             DROP TABLE thought_relations_current;
             CREATE INDEX thought_relations_source_idx ON thought_relations(source_thought_id);
             CREATE INDEX thought_relations_target_idx ON thought_relations(target_thought_id);
-            PRAGMA user_version = 14;
+            DROP TABLE IF EXISTS cloud_workspace_posts; DROP TABLE IF EXISTS cloud_persona_sync; PRAGMA user_version = 14;
             """
         guard sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK else {
             throw SQLiteThoughtRepositoryError.database(String(cString: sqlite3_errmsg(database)))
@@ -1923,7 +2665,7 @@ private struct Fixture {
             PRAGMA foreign_keys = OFF;
             DROP TABLE thought_tags;
             DROP TABLE tags;
-            PRAGMA user_version = 15;
+            DROP TABLE IF EXISTS cloud_workspace_posts; DROP TABLE IF EXISTS cloud_persona_sync; PRAGMA user_version = 15;
             """
         guard sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK else {
             throw SQLiteThoughtRepositoryError.database(String(cString: sqlite3_errmsg(database)))
@@ -1943,7 +2685,7 @@ private struct Fixture {
                 ELSE 'legacy-' || lower(substr(replace(id, '-', ''), 1, 8))
             END;
             CREATE UNIQUE INDEX personas_account_id_unique ON personas(account_id);
-            PRAGMA user_version = 17;
+            DROP TABLE IF EXISTS cloud_workspace_posts; DROP TABLE IF EXISTS cloud_persona_sync; PRAGMA user_version = 17;
             """
         guard sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK else {
             throw SQLiteThoughtRepositoryError.database(String(cString: sqlite3_errmsg(database)))
@@ -2021,4 +2763,52 @@ private struct Fixture {
     }
 
     func remove() { try? FileManager.default.removeItem(at: directory) }
+}
+
+@Suite("Batch thought lookup")
+struct BatchThoughtLookupTests {
+    @Test func preservesDeletedRecordsAndHandlesDuplicateMissingAndChunkedIDs() throws {
+        let fixture = try Fixture(); defer { fixture.remove() }
+        let sqlite = try fixture.repository()
+        for repository: any ThoughtRepository in [sqlite, MemoryThoughtRepository()] {
+            let active = Thought(body: "表示する投稿")
+            let deleted = Thought(body: "削除済みの返信先")
+            try repository.create(active)
+            try repository.create(deleted)
+            _ = try repository.softDelete(id: deleted.id, at: Date())
+            #expect(try repository.fetchByIDs([]).isEmpty)
+            let ids = [active.id, deleted.id, active.id] + (0..<1001).map { _ in UUID() }
+            let found = try repository.fetchByIDs(ids)
+            #expect(found.count == 2)
+            #expect(found[active.id] == (try repository.fetchByID(active.id)))
+            #expect(found[deleted.id] == (try repository.fetchByID(deleted.id)))
+            #expect(found[deleted.id]?.deletedAt != nil)
+        }
+    }
+}
+
+@Suite("Batch tag lookup")
+struct BatchTagLookupTests {
+    @Test func matchesSingleLookupWithEmptyDeletedMissingAndChunkedIDs() throws {
+        let fixture = try Fixture(); defer { fixture.remove() }
+        let sqlite = try fixture.repository()
+        for repository: any ThoughtRepository & ThoughtTagRepository in [sqlite, MemoryThoughtRepository()] {
+            let active = Thought(body: "タグの付いた投稿")
+            let empty = Thought(body: "タグなし")
+            let deleted = Thought(body: "削除済み")
+            for thought in [active, empty, deleted] { try repository.create(thought) }
+            _ = try repository.addTag(named: "zebra", to: active.id)
+            _ = try repository.addTag(named: "Apple", to: active.id)
+            _ = try repository.addTag(named: "共有", to: deleted.id)
+            _ = try repository.softDelete(id: deleted.id, at: Date())
+            #expect(try repository.fetchTags(for: [UUID]()).isEmpty)
+            let ids = [active.id, empty.id, deleted.id, active.id] + (0..<1001).map { _ in UUID() }
+            let found = try repository.fetchTags(for: ids)
+            #expect(found.count == Set(ids).count)
+            for id in Set(ids) { #expect(found[id] == (try repository.fetchTags(for: id))) }
+            let tags = try repository.fetchTags(for: active.id)
+            _ = try repository.removeTag(id: tags[0].id, from: active.id)
+            #expect(try repository.fetchTags(for: [active.id])[active.id] == Array(tags.dropFirst()))
+        }
+    }
 }

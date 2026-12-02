@@ -1,0 +1,22 @@
+[
+  {
+    "name": "鹿児島だよりのなぎ",
+    "id": "664650ee-19e6-5c2c-b5d6-b6d54956a677",
+    "revision": 2,
+    "icon": {
+      "sha256": "49247bc8275db417ca4146200d9acf8997d2680d915d8eb697368cd1457a864d",
+      "byteCount": 82135,
+      "mimeType": "image/jpeg"
+    }
+  },
+  {
+    "name": "品川くらし便のまち",
+    "id": "4551c5cf-81fc-5c7e-b048-da30b84368b5",
+    "revision": 2,
+    "icon": {
+      "sha256": "0925f1679d8fb7e25e9c77ef3cd1cf9d8218403b125f259ba5efe7ab2fb9e94c",
+      "byteCount": 96122,
+      "mimeType": "image/jpeg"
+    }
+  }
+]

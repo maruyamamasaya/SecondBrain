@@ -1,5 +1,76 @@
 import Foundation
 
+public struct AILetter: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public let personaID: UUID
+    public let senderName: String
+    public let body: String
+    public let createdAt: Date
+    public var readAt: Date?
+    public let sourceKey: String
+    public let sourceURL: URL?
+    public let matchReason: String
+    public let thoughtIDs: [UUID]
+    public init(id: UUID = UUID(), personaID: UUID, senderName: String, body: String, createdAt: Date = Date(), readAt: Date? = nil, sourceKey: String, sourceURL: URL?, matchReason: String, thoughtIDs: [UUID]) {
+        self.id = id; self.personaID = personaID; self.senderName = senderName
+        self.body = body; self.createdAt = createdAt; self.readAt = readAt
+        self.sourceKey = sourceKey; self.sourceURL = sourceURL; self.matchReason = matchReason; self.thoughtIDs = thoughtIDs
+    }
+}
+
+public struct AIInterestSummary: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let windowStart: Date
+    public let createdAt: Date
+    public let body: String
+    public let thoughtIDs: [UUID]
+    public init(id: String, windowStart: Date, createdAt: Date, body: String, thoughtIDs: [UUID]) {
+        self.id = id; self.windowStart = windowStart; self.createdAt = createdAt; self.body = body; self.thoughtIDs = thoughtIDs
+    }
+}
+
+public enum AILetterPolicy {
+    public static let interestLifetime: TimeInterval = 48 * 60 * 60
+    public static let minimumMatch = 0.97
+    public static func recent(_ thoughts: [Thought], now: Date) -> [Thought] {
+        Array(thoughts.filter { $0.deletedAt == nil && $0.createdAt > now.addingTimeInterval(-interestLifetime) && $0.createdAt <= now }.sorted { $0.createdAt < $1.createdAt }.suffix(40))
+    }
+    public static func interestText(_ thoughts: [Thought]) -> String {
+        let topics = Array(Set(thoughts.flatMap { ThoughtTagPolicy.automaticNames(for: $0.body) })).sorted()
+        return "直近48時間の関心: " + (topics.isEmpty ? "個別の発言を参照" : topics.joined(separator: "、")) + "\n" + thoughts.map { "[\($0.id.uuidString)] \($0.body)" }.joined(separator: "\n")
+    }
+    public static func summaryText(_ thoughts: [Thought]) -> String {
+        let topics = Array(Set(thoughts.flatMap { ThoughtTagPolicy.automaticNames(for: $0.body) })).sorted()
+        return "最近の関心: " + (topics.isEmpty ? "最近の発言" : topics.joined(separator: "、")) + "\n\n" + thoughts.suffix(6).map { "・" + String($0.body.prefix(70)) + ($0.body.count > 70 ? "…" : "") }.joined(separator: "\n")
+    }
+    public static func relevanceRank(text: String, interests: [Thought]) -> Int {
+        func grams(_ input: String) -> Set<String> {
+            let chars = Array(input.lowercased().replacingOccurrences(of: "ミセス", with: "mrs. green apple").replacingOccurrences(of: #"[^\p{L}\p{N}]"#, with: "", options: .regularExpression))
+            guard chars.count >= 3 else { return [] }
+            return Set((0...(chars.count - 3)).map { String(chars[$0..<$0 + 3]) })
+        }
+        return grams(text).intersection(grams(interests.map(\.body).joined(separator: "\n"))).count
+    }
+    public static func accepts(score: Double, evidence: [UUID], recentThoughts: [Thought], body: String) -> Bool {
+        score.isFinite && score >= minimumMatch && score <= 1 && !evidence.isEmpty &&
+        Set(evidence).isSubset(of: Set(recentThoughts.map(\.id))) && (300...1200).contains(body.count)
+    }
+}
+
+public protocol ThoughtBookmarkRepository: Sendable {
+    func setBookmarked(_ saved: Bool, thoughtID: UUID, at date: Date) throws
+    func fetchBookmarkedThoughts() throws -> [Thought]
+}
+
+public protocol AILetterRepository: Sendable {
+    func saveLetter(_ letter: AILetter) throws
+    func fetchLetters() throws -> [AILetter]
+    func markLetterRead(id: UUID, at date: Date) throws
+    func reserveLetterAttempt(key: String, at date: Date) throws -> Bool
+    func saveInterestSummary(_ summary: AIInterestSummary) throws
+    func fetchInterestSummaries() throws -> [AIInterestSummary]
+}
+
 public protocol ThoughtRepository: Sendable {
     func create(_ thought: Thought) throws
     func fetchTimeline() throws -> [Thought]
@@ -9,7 +80,10 @@ public protocol ThoughtRepository: Sendable {
     /// Searches active Thought bodies using a literal, trimmed substring.
     /// An empty normalized query returns no results.
     func search(query: String) throws -> [Thought]
+    func search(query: String, limit: Int, before cursor: Thought?) throws -> [Thought]
     func fetchByID(_ id: UUID) throws -> Thought?
+    /// Includes soft-deleted records, matching fetchByID; missing IDs are omitted.
+    func fetchByIDs(_ ids: [UUID]) throws -> [UUID: Thought]
     func fetchAll() throws -> [Thought]
     /// Returns active Thoughts in ascending creation order. `from` is inclusive
     /// and `to` is exclusive.
@@ -20,8 +94,24 @@ public protocol ThoughtRepository: Sendable {
     @discardableResult func softDelete(id: UUID, at date: Date) throws -> Bool
 }
 
+public extension ThoughtRepository {
+    func fetchByIDs(_ ids: [UUID]) throws -> [UUID: Thought] {
+        var result: [UUID: Thought] = [:]
+        for id in Set(ids) { result[id] = try fetchByID(id) }
+        return result
+    }
+
+    func search(query: String, limit: Int, before cursor: Thought?) throws -> [Thought] {
+        guard limit > 0 else { return [] }
+        let matching = try search(query: query)
+        let page = matching.lazy.filter { thought in cursor.map { Thought.timelineOrder($0, thought) } ?? true }
+        return Array(page.prefix(limit))
+    }
+}
+
 /// A small repository useful for previews and domain tests. SQLite is the app's durable store.
-public final class MemoryThoughtRepository: ThoughtRepository, AuthoredThoughtRepository, ThoughtMentionRepository, AIPersonaRepository, AIThoughtReplyRepository, HumanThoughtReplyRepository, ThoughtRelationRepository, ThoughtContinuationRepository, ThoughtTagRepository, ThoughtAnalyticsRepository, ReviewSummaryRepository, DailySummaryRepository, WeeklyReviewRepository, SecondBrainAppRepository, PersonaRepository, @unchecked Sendable {
+public final class MemoryThoughtRepository: ThoughtBookmarkRepository, ThoughtRepository, AuthoredThoughtRepository, ThoughtMentionRepository, AIPersonaRepository, AIThoughtReplyRepository, HumanThoughtReplyRepository, ThoughtRelationRepository, ThoughtContinuationRepository, ThoughtTagRepository, ThoughtAnalyticsRepository, ReviewSummaryRepository, DailySummaryRepository, WeeklyReviewRepository, SecondBrainAppRepository, PersonaRepository, @unchecked Sendable {
+    private var bookmarks: [UUID: Date] = [:]
     private var records: [Thought]
     private var relations: [ThoughtRelation]
     private var summaries: [ReviewSummary]
@@ -34,6 +124,8 @@ public final class MemoryThoughtRepository: ThoughtRepository, AuthoredThoughtRe
     private var personas: [UUID: Persona] = [:]
     private var authorIDs: [UUID: UUID] = [:]
     private var aiConfigurations: [UUID: AIPersonaConfiguration] = [:]
+    private var newsSources: [UUID: [URL]] = [:]
+    private var newsPublicationDates: [UUID: [Date]] = [:]
     private var aiGenerations: [UUID: AIPostGeneration] = [:]
     private var mentionsByThoughtID: [UUID: [ThoughtMention]] = [:]
     private var secondBrainApps: [UUID: SecondBrainApp] = [:]
@@ -52,6 +144,22 @@ public final class MemoryThoughtRepository: ThoughtRepository, AuthoredThoughtRe
         let defaultApps = (try? SecondBrainDefaultApps.all()) ?? []
         secondBrainApps = Dictionary(uniqueKeysWithValues: defaultApps.map { ($0.id, $0) })
         seededDefaultAppIDs = Set(defaultApps.map(\.id))
+    }
+
+    public func setBookmarked(_ saved: Bool, thoughtID: UUID, at date: Date) throws {
+        try lock.withLock {
+            guard records.contains(where: { $0.id == thoughtID && $0.deletedAt == nil }) else { throw CocoaError(.fileNoSuchFile) }
+            if saved { if bookmarks[thoughtID] == nil { bookmarks[thoughtID] = date } }
+            else { bookmarks[thoughtID] = nil }
+        }
+    }
+    public func fetchBookmarkedThoughts() throws -> [Thought] {
+        lock.withLock {
+            records.filter { $0.deletedAt == nil && bookmarks[$0.id] != nil }.sorted {
+                let lhs = bookmarks[$0.id]!, rhs = bookmarks[$1.id]!
+                return lhs == rhs ? $0.id.uuidString > $1.id.uuidString : lhs > rhs
+            }
+        }
     }
 
     public func create(_ thought: Thought) throws {
@@ -102,7 +210,53 @@ public final class MemoryThoughtRepository: ThoughtRepository, AuthoredThoughtRe
     public func fetchAIConfigurations() throws -> [UUID: AIPersonaConfiguration] { lock.withLock { aiConfigurations } }
     public func saveAIConfiguration(_ configuration: AIPersonaConfiguration) throws { lock.withLock { aiConfigurations[configuration.personaID] = configuration } }
     public func createAIPersona(_ persona: Persona, configuration: AIPersonaConfiguration) throws { try lock.withLock { guard persona.kind == .ai, persona.id == configuration.personaID, personas[persona.id] == nil, ActorHandle.normalize(persona.handle) == persona.handle, !personas.values.contains(where: { $0.handle == persona.handle }) else { throw CocoaError(.fileWriteFileExists) }; personas[persona.id] = persona; aiConfigurations[persona.id] = configuration } }
-    public func saveGeneratedThought(_ thought: Thought, authorPersonaID: UUID, generation: AIPostGeneration) throws { try lock.withLock { guard personas[authorPersonaID]?.deletedAt == nil, aiConfigurations[authorPersonaID] != nil, generation.thoughtID == thought.id, generation.personaID == authorPersonaID, generation.kind == .standalone, generation.replyTargetThoughtID == nil else { throw CocoaError(.fileNoSuchFile) }; records.append(thought); authorIDs[thought.id] = authorPersonaID; aiGenerations[thought.id] = generation } }
+    public func updateAIPersona(_ persona: Persona, configuration: AIPersonaConfiguration) throws {
+        try lock.withLock {
+            guard let current = personas[persona.id], current.kind == .ai, current.deletedAt == nil,
+                  persona.kind == .ai, persona.deletedAt == nil, persona.id == configuration.personaID else {
+                throw AIPostError.inactivePersona
+            }
+            guard ActorHandle.normalize(persona.handle) == persona.handle,
+                  !personas.values.contains(where: { $0.id != persona.id && $0.handle == persona.handle }) else {
+                throw CocoaError(.fileWriteFileExists)
+            }
+            personas[persona.id] = persona
+            aiConfigurations[persona.id] = configuration
+        }
+    }
+    public func saveGeneratedThought(_ thought: Thought, authorPersonaID: UUID, generation: AIPostGeneration) throws {
+        try lock.withLock { try insertGeneratedThought(thought, authorPersonaID: authorPersonaID, generation: generation) }
+    }
+
+    public func saveGeneratedNews(_ thought: Thought, authorPersonaID: UUID, generation: AIPostGeneration, source: URL) throws -> Bool {
+        guard let key = NewsSourceIdentity.key(source) else { throw CocoaError(.fileWriteInvalidFileName) }
+        return try lock.withLock {
+            guard !newsSources[authorPersonaID, default: []].contains(where: { NewsSourceIdentity.key($0) == key }) else { return false }
+            guard let day = Calendar.current.dateInterval(of: .day, for: thought.createdAt),
+                  newsPublicationDates[authorPersonaID, default: []].filter({ $0 >= day.start && $0 < day.end }).count < AutomaticNewsPostState.dailyLimit else { return false }
+            try insertGeneratedThought(thought, authorPersonaID: authorPersonaID, generation: generation)
+            newsPublicationDates[authorPersonaID, default: []].append(thought.createdAt)
+            newsSources[authorPersonaID, default: []].append(source)
+            return true
+        }
+    }
+
+    public func recentNewsSources(for personaID: UUID, limit: Int) throws -> [URL] {
+        lock.withLock { Array(newsSources[personaID, default: []].suffix(max(0, limit)).reversed()) }
+    }
+
+    public func publishedNewsCount(for personaID: UUID, during interval: DateInterval) throws -> Int {
+        lock.withLock { newsPublicationDates[personaID, default: []].filter { $0 >= interval.start && $0 < interval.end }.count }
+    }
+
+    private func insertGeneratedThought(_ thought: Thought, authorPersonaID: UUID, generation: AIPostGeneration) throws {
+        guard personas[authorPersonaID]?.deletedAt == nil, aiConfigurations[authorPersonaID] != nil, generation.thoughtID == thought.id, generation.personaID == authorPersonaID, generation.kind == .standalone, generation.replyTargetThoughtID == nil else { throw CocoaError(.fileNoSuchFile) }
+        records.append(thought)
+        authorIDs[thought.id] = authorPersonaID
+        aiGenerations[thought.id] = generation
+        attachAutomaticTags(to: thought)
+    }
+
     public func saveGeneratedReply(_ thought: Thought, authorPersonaID: UUID, targetThoughtID: UUID, generation: AIPostGeneration, relationID: UUID) throws { try lock.withLock {
         guard personas[authorPersonaID]?.kind == .ai, personas[authorPersonaID]?.deletedAt == nil, aiConfigurations[authorPersonaID] != nil,
               let target = records.first(where: { $0.id == targetThoughtID }), target.deletedAt == nil,
@@ -111,6 +265,7 @@ public final class MemoryThoughtRepository: ThoughtRepository, AuthoredThoughtRe
         let relation = ThoughtRelation(id: relationID, sourceThoughtID: thought.id, targetThoughtID: targetThoughtID, type: .repliesTo, createdAt: thought.createdAt)
         try validate(relation, includingSource: thought.id)
         records.append(thought); authorIDs[thought.id] = authorPersonaID; aiGenerations[thought.id] = generation; relations.append(relation)
+        attachAutomaticTags(to: thought)
     } }
     public func fetchAIReplies(to thoughtID: UUID) throws -> [Thought] { try lock.withLock {
         let ids = Set(relations.filter { $0.type == .repliesTo && $0.targetThoughtID == thoughtID }.map(\.sourceThoughtID))
@@ -213,11 +368,21 @@ public final class MemoryThoughtRepository: ThoughtRepository, AuthoredThoughtRe
         }
     }
 
+    private func attachAutomaticTags(to thought: Thought) {
+        for name in ThoughtTagPolicy.automaticNames(for: thought.body) {
+            let tag = tags.first { $0.normalizedName == ThoughtTag.normalize(name) } ?? ThoughtTag(name: name, createdAt: thought.createdAt)
+            if !tags.contains(where: { $0.id == tag.id }) { tags.append(tag) }
+            thoughtTagIDs[thought.id, default: []].insert(tag.id)
+        }
+    }
+
     public func addTag(named name: String, to thoughtID: UUID, at date: Date) throws -> ThoughtTagAssignment {
         guard let displayName = ThoughtTag.displayName(from: name) else { return .invalidName }
         return lock.withLock {
             guard records.contains(where: { $0.id == thoughtID && $0.deletedAt == nil }) else { return .invalidName }
             let normalized = ThoughtTag.normalize(displayName)
+            if let existing = tags.first(where: { $0.normalizedName == normalized }), thoughtTagIDs[thoughtID, default: []].contains(existing.id) { return .alreadyAttached(existing) }
+            guard thoughtTagIDs[thoughtID, default: []].count < ThoughtTagPolicy.maximumCount else { return .limitReached }
             let tag: ThoughtTag
             if let existing = tags.first(where: { $0.normalizedName == normalized }) {
                 tag = existing
@@ -583,4 +748,28 @@ public enum ThoughtReviewPeriod {
         let end = calendar.date(byAdding: .day, value: 1, to: start)!
         return DateInterval(start: start, end: end)
     }
+}
+
+
+/// 1回の収集内では投稿IDを重複排除する。画面の再描画は新しい閲覧ではない。
+public enum ThoughtViewKind: String, Sendable { case human, aiReference, learning }
+public struct ThoughtViewCounts: Equatable, Sendable {
+    public var human: Int = 0
+    public var aiReference: Int = 0
+    public var learning: Int = 0
+    public var total: Int { human + aiReference + learning }
+    public init(human: Int = 0, aiReference: Int = 0, learning: Int = 0) {
+        self.human = human; self.aiReference = aiReference; self.learning = learning
+    }
+}
+public protocol ThoughtViewRepository: Sendable {
+    func recordThoughtViews(ids: [UUID], kind: ThoughtViewKind, operationID: UUID) throws
+    func thoughtViewCounts(id: UUID) throws -> ThoughtViewCounts
+}
+
+
+public struct ThoughtPhotoAttachment: Sendable {
+    public let jpeg: Data
+    public let isGenerated: Bool
+    public init(jpeg: Data, isGenerated: Bool) { self.jpeg = jpeg; self.isGenerated = isGenerated }
 }
